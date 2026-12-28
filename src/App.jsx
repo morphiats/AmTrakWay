@@ -41,6 +41,13 @@ function projectLngLat([lng, lat], view, width, height) {
   return [width / 2 + (x - cx), height / 2 + (y - cy)];
 }
 
+function formatTime(val) {
+  if (!val) return "";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 function formatDelay(delayMin) {
   const n = Number(delayMin ?? 0);
   if (!Number.isFinite(n) || n === 0) return { label: "On time", color: "#34d399" };
@@ -574,7 +581,7 @@ export default function App() {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong>Station Board · {boardStation}</strong>
+            <strong>Station Board · {boardStation.toUpperCase()}</strong>
             <button onClick={() => setBoardOpen(false)}>Close</button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -605,7 +612,7 @@ export default function App() {
                   </span>
                 </div>
                 <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                  Next: {t.nextStop || 'En route'} {t.eta ? `· ${t.eta}` : ''}
+                  Next: {t.nextStop || 'En route'} {formatTime(t.eta) ? `· ${formatTime(t.eta)}` : ''}
                 </div>
               </button>
             ))}
@@ -639,7 +646,7 @@ export default function App() {
             Speed: {selected.speedMph ?? '—'} mph · Delay: {selected.delayMin ?? 0} min
           </div>
           <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-            Next stop: {selected.nextStop || 'En route'} {selected.eta ? `(${selected.eta})` : ''}
+            Next stop: {selected.nextStop || 'En route'} {formatTime(selected.eta) ? `(${formatTime(selected.eta)})` : ''}
           </div>
           {userLocation && Array.isArray(selected.coords) && (
             <div style={{ fontSize: 12, color: '#86efac', marginTop: 2 }}>
