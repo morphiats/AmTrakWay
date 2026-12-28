@@ -3,6 +3,15 @@ const FEED_URLS = [
   'https://amtrak.io/api/trains',
 ];
 
+function parseDelayMinutes(rawDelay) {
+  if (typeof rawDelay === 'number' && Number.isFinite(rawDelay)) return Math.round(rawDelay);
+  if (typeof rawDelay === 'string') {
+    const match = rawDelay.match(/-?\d+/);
+    if (match) return Number(match[0]);
+  }
+  return 0;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=120');
 
@@ -30,15 +39,19 @@ export default async function handler(req, res) {
           const trainNum = String(item?.trainNum ?? item?.number ?? item?.id ?? '');
           const stops = Array.isArray(item?.stations)
             ? item.stations.map((s) => ({
-                code: s?.code,
-                name: s?.name || s?.code,
-                arr: s?.arr || s?.schArr || null,
-                dep: s?.dep || s?.schDep || null,
+                code: s?.code || '',
+                name: s?.name || s?.code || 'Stop',
+                schArr: s?.schArr || null,
+                estArr: s?.arr || s?.estArr || null,
+                schDep: s?.schDep || null,
+                estDep: s?.dep || s?.estDep || null,
                 status: s?.status || '',
               }))
             : [];
 
-          const upcoming = stops.find((s) => s?.status && s.status !== 'Departed') || stops[0];
+          const upcoming =
+            stops.find((s) => s?.status && !/departed/i.test(s.status)) || stops[0];
+          const delayMin = parseDelayMinutes(item?.delay);
 
           return {
             id: item?.id || trainNum || `${lat},${lon}`,
@@ -48,11 +61,14 @@ export default async function handler(req, res) {
             color: item?.routeName?.toLowerCase().includes('acela') ? '#38bdf8' : '#f59e0b',
             coords: [lon, lat],
             heading: Number.isFinite(Number(item?.heading)) ? Number(item.heading) : null,
-            speedMph: Number.isFinite(Number(item?.velocity)) ? Math.round(Number(item.velocity)) : null,
-            delayMin: item?.delay || 0,
+            speedMph: Number.isFinite(Number(item?.velocity))
+              ? Math.round(Number(item.velocity))
+              : null,
+            delayMin,
             status: item?.trainState || item?.status || 'Active',
             nextStop: upcoming?.name || item?.destName || 'En route',
-            eta: upcoming?.arr || upcoming?.dep || '',
+            scheduledTime: upcoming?.schDep || upcoming?.schArr || '',
+            eta: upcoming?.estDep || upcoming?.estArr || '',
             stops,
           };
         })

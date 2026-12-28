@@ -41,6 +41,13 @@ function projectLngLat([lng, lat], view, width, height) {
   return [width / 2 + (x - cx), height / 2 + (y - cy)];
 }
 
+function formatDelay(delayMin) {
+  const n = Number(delayMin ?? 0);
+  if (!Number.isFinite(n) || n === 0) return { label: "On time", color: "#34d399" };
+  if (n > 0) return { label: `+${n} min late`, color: "#f87171" };
+  return { label: `${Math.abs(n)} min early`, color: "#38bdf8" };
+}
+
 function distanceMiles([lng1, lat1], [lng2, lat2]) {
   const toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
