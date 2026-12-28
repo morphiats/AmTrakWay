@@ -1,5 +1,42 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
+
+const SUBWAY_STYLE_ID = "amtrak-subway-style";
+if (typeof document !== "undefined" && !document.getElementById(SUBWAY_STYLE_ID)) {
+  const style = document.createElement("style");
+  style.id = SUBWAY_STYLE_ID;
+  style.textContent = `
+    .amtrak-subway-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 11px;
+      line-height: 1.15;
+      letter-spacing: 0.02em;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1.5px #090d16, 0 3px 10px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .amtrak-subway-pill.is-selected {
+      outline: 2px solid #38bdf8;
+      outline-offset: 2px;
+      z-index: 10;
+    }
+    .amtrak-subway-arrow {
+      display: inline-block;
+      font-size: 9px;
+      line-height: 1;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 import { NEC_STATIONS, buildRoutesGeoJson, buildTrainsGeoJson } from './sim/amtrakSim';
 import { fetchAmtrakSnapshot, interpolateTrains } from './sim/amtrakFeed';
 
@@ -191,19 +228,14 @@ export default function App() {
 
         let marker = markers.get(id);
         if (!marker) {
+          const badgeText = String(props.number || props.id || 'TR').replace(/^#/, '');
+          const headingDeg = typeof props.heading === 'number' ? props.heading : 0;
           const el = document.createElement('button');
           el.type = 'button';
+          el.className = 'amtrak-subway-pill';
           el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
-          el.style.cssText = `
-            width: 18px;
-            height: 18px;
-            border-radius: 999px;
-            background: ${props.color || '#f59e0b'};
-            border: 3px solid #ffffff;
-            box-shadow: 0 0 0 2px #090d16, 0 4px 12px rgba(0,0,0,0.6);
-            cursor: pointer;
-            padding: 0;
-          `;
+          el.style.background = props.color || '#f59e0b';
+          el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
           el.addEventListener('click', (ev) => {
             ev.stopPropagation();
             setSelected({ ...props, coords });
@@ -211,6 +243,15 @@ export default function App() {
           marker = new map.Marker({ element: el }).setLngLat(coords).addTo(map.__instance);
           markers.set(id, marker);
         } else {
+          const el = marker.getElement?.();
+          if (el) {
+            const badgeText = String(props.number || props.id || 'TR').replace(/^#/, '');
+            const headingDeg = typeof props.heading === 'number' ? props.heading : 0;
+            el.className = 'amtrak-subway-pill';
+            el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
+            el.style.background = props.color || '#f59e0b';
+            el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
+          }
           marker.setLngLat(coords);
         }
       }
