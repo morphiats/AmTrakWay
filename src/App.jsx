@@ -112,6 +112,7 @@ export default function App() {
   const trainsRef = useRef([]);
   const pausedRef = useRef(false);
   const corridorOnlyRef = useRef(true);
+  const feedModeRef = useRef("live");
   const speedRef = useRef(1);
   const userPosRef = useRef(null);
 
@@ -123,6 +124,7 @@ export default function App() {
   const [speedMultiplier, setSpeedMultiplier] = useState(1);
   const [boardOpen, setBoardOpen] = useState(false);
   const [corridorOnly, setCorridorOnly] = useState(true);
+  const [feedMode, setFeedMode] = useState("live");
   const [boardStation, setBoardStation] = useState('PHL');
   const [userLocation, setUserLocation] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('');
@@ -138,6 +140,10 @@ export default function App() {
   }, [corridorOnly]);
 
   useEffect(() => {
+    feedModeRef.current = feedMode;
+  }, [feedMode]);
+
+  useEffect(() => {
     speedRef.current = speedMultiplier;
   }, [speedMultiplier]);
 
@@ -146,7 +152,7 @@ export default function App() {
 
     const poll = async () => {
       const controller = new AbortController();
-      const snap = await fetchAmtrakSnapshot(controller.signal);
+      const snap = await fetchAmtrakSnapshot(controller.signal, feedModeRef.current);
       if (cancelled) return;
       snapshotRef.current = snap;
       setSourceLabel(snap.source);

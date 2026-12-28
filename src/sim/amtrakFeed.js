@@ -3,7 +3,36 @@ import { NEC_STATIONS, buildRoutesGeoJson, buildTrainsGeoJson } from './amtrakSi
 const LIVE_ENDPOINT = '/api/trains';
 const MAX_EXTRAPOLATION_SEC = 45;
 
-export async function fetchAmtrakSnapshot(signal) {
+function buildSimSnapshot(source = 'sim-fallback') {
+  const nowSec = Date.now() / 1000;
+  const simGeo = buildTrainsGeoJson(nowSec);
+  return {
+    source,
+    updatedAt: Date.now(),
+    trains: (simGeo.features || []).map((f, idx) => ({
+      id: f.properties?.id || `sim-${idx}`,
+      number: f.properties?.number || f.properties?.id || `SIM${idx + 1}`,
+      name: f.properties?.name || `Virtual Train #${idx + 1}`,
+      route: f.properties?.route || 'Northeast Corridor (Sim)',
+      color: f.properties?.color || '#f59e0b',
+      coords: f.geometry.coordinates,
+      heading: f.properties?.heading ?? null,
+      speedMph: f.properties?.speedMph ?? 110,
+      delayMin: f.properties?.delayMin ?? 0,
+      status: source === 'virtual' ? 'Virtual Sim' : 'Simulated',
+      nextStop: f.properties?.nextStop || '30th St',
+      eta: f.properties?.eta || 'In transit',
+      stops: f.properties?.stops || [],
+    })),
+    stations: NEC_STATIONS,
+  };
+}
+
+export async function fetchAmtrakSnapshot(signal, mode = 'live') {
+  if (mode === 'virtual') {
+    return buildSimSnapshot('virtual');
+  }
+
   try {
     const res = await fetch(LIVE_ENDPOINT, { signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -18,33 +47,55 @@ export async function fetchAmtrakSnapshot(signal) {
       stations: payload.stations || NEC_STATIONS,
     };
   } catch {
-    const nowSec = Date.now() / 1000;
-    const simGeo = buildTrainsGeoJson(nowSec);
-    return {
-      source: 'sim-fallback',
-      updatedAt: Date.now(),
-      trains: (simGeo.features || []).map((f) => ({
-        id: f.properties?.id,
-        number: f.properties?.number || f.properties?.id,
-        name: f.properties?.name || 'NEC Train',
-        route: f.properties?.route || 'Northeast Corridor',
-        color: f.properties?.color || '#f59e0b',
-        coords: f.geometry.coordinates,
-        heading: f.properties?.heading ?? null,
-        speedMph: f.properties?.speedMph ?? 95,
-        delayMin: f.properties?.delayMin ?? 0,
-        status: f.properties?.status || 'Simulated',
-        nextStop: f.properties?.nextStop || '30th St',
-        eta: f.properties?.eta || 'In transit',
-        stops: f.properties?.stops || [],
-      })),
-      stations: NEC_STATIONS,
-    };
+    return buildSimSnapshot('sim-fallback');
   }
 }
 
 export function interpolateTrains(snapshot, nowMs, speedMultiplier = 1, paused = false) {
   const routes = buildRoutesGeoJson();
+
+  if (snapshot.source === 'virtual' || snapshot.source === 'sim-fallback') {
+    const simGeo = buildTrainsGeoJson(nowMs / 1000);
+    const routeById = new Map(
+      (routes.features || []).map((r) => [r.properties?.id, r.geometry?.coordinates || []])
+    );
+
+    const features = (snapshot.trains || []).map((t, idx) => {
+      const simFeat = simGeo.features?.[idx];
+      const path = routeById.get(t.id) || [];
+      const coords = paused
+        ? t.coords
+        : simFeat?.geometry?.coordinates || t.coords || [-75.1815, 39.9557];
+
+      let heading = t.heading;
+      if (!paused && path.length >= 2) {
+        const [lng, lat] = coords;
+        const [prevLng, prevLat] = t.coords || coords;
+        const dLng = lng - prevLng;
+        const dLat = lat - prevLat;
+        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7) {
+          heading = (Math.atan2(dLng, dLat) * 180) / Math.PI;
+        }
+      }
+
+      return {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          ...t,
+          coords,
+          heading,
+          speedMph: paused ? 0 : Math.round((t.speedMph || 110) * speedMultiplier),
+        },
+      };
+    });
+
+    return {
+      routes,
+      trainsGeoJson: { type: 'FeatureCollection', features },
+    };
+  }
+
   const rawElapsed = paused
     ? 0
     : Math.max(0, (nowMs - snapshot.updatedAt) / 1000) * speedMultiplier;
@@ -56,7 +107,6 @@ export function interpolateTrains(snapshot, nowMs, speedMultiplier = 1, paused =
     const speed = Number(t.speedMph ?? 0);
     const shouldMove =
       headingRad !== null &&
-      snapshot.source !== 'sim-fallback' &&
       speed >= 5 &&
       !/predeparture/i.test(String(t.status || ''));
 
