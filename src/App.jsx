@@ -3,6 +3,19 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { NEC_STATIONS, buildRoutesGeoJson, buildTrainsGeoJson } from './sim/amtrakSim';
 import { fetchAmtrakSnapshot, interpolateTrains } from './sim/amtrakFeed';
 
+const NEC_BOUNDS = { minLng: -79.5, maxLng: -69.5, minLat: 36.5, maxLat: 43.5 };
+
+function isInCorridor(coords) {
+  if (!Array.isArray(coords) || coords.length < 2) return true;
+  const [lng, lat] = coords;
+  return (
+    lng >= NEC_BOUNDS.minLng &&
+    lng <= NEC_BOUNDS.maxLng &&
+    lat >= NEC_BOUNDS.minLat &&
+    lat <= NEC_BOUNDS.maxLat
+  );
+}
+
 const OSM_STYLE = {
   version: 8,
   sources: {
@@ -98,6 +111,7 @@ export default function App() {
   const snapshotRef = useRef(initialSnapshot());
   const trainsRef = useRef([]);
   const pausedRef = useRef(false);
+  const corridorOnlyRef = useRef(true);
   const speedRef = useRef(1);
   const userPosRef = useRef(null);
 
@@ -108,6 +122,7 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [speedMultiplier, setSpeedMultiplier] = useState(1);
   const [boardOpen, setBoardOpen] = useState(false);
+  const [corridorOnly, setCorridorOnly] = useState(true);
   const [boardStation, setBoardStation] = useState('PHL');
   const [userLocation, setUserLocation] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('');
@@ -117,6 +132,10 @@ export default function App() {
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    corridorOnlyRef.current = corridorOnly;
+  }, [corridorOnly]);
 
   useEffect(() => {
     speedRef.current = speedMultiplier;
@@ -153,7 +172,10 @@ export default function App() {
 
     const syncMapMarkers = (map, geojson) => {
       const seen = new Set();
-      for (const feat of geojson.features || []) {
+      const visibleFeatures = corridorOnlyRef.current
+        ? (geojson.features || []).filter((f) => isInCorridor(f.geometry?.coordinates))
+        : (geojson.features || []);
+      for (const feat of visibleFeatures) {
         const props = feat.properties || {};
         const id = props.id || props.number;
         const coords = feat.geometry?.coordinates;
@@ -436,6 +458,11 @@ export default function App() {
       }
     }
   };
+
+  const visibleTrainCount = useMemo(
+    () => (corridorOnly ? trainsList.filter((t) => isInCorridor(t.coords)).length : trainsList.length),
+    [trainsList, corridorOnly]
+  );
 
   const boardTrains = useMemo(() => {
     const code = boardStation.toUpperCase();
