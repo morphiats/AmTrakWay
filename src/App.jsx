@@ -586,6 +586,23 @@ export default function App() {
             const next = feedMode === 'live' ? 'virtual' : 'live';
             if (typeof feedModeRef !== "undefined") feedModeRef.current = next;
             setFeedMode(next);
+            if (next === 'virtual') {
+              fetchAmtrakSnapshot(undefined, 'virtual').then((snap) => {
+                snapshotRef.current = snap;
+                setSourceLabel(snap.source);
+                setStatus('Virtual Sim');
+                setTrainCount(snap.trains.length);
+                setTrainsList(snap.trains);
+              });
+            } else {
+              fetchAmtrakSnapshot(undefined, 'live').then((snap) => {
+                snapshotRef.current = snap;
+                setSourceLabel(snap.source);
+                setStatus(snap.source === 'sim-fallback' ? 'Sim Fallback' : 'Live GPS');
+                setTrainCount(snap.trains.length);
+                setTrainsList(snap.trains);
+              });
+            }
             setRefreshTick((n) => n + 1);
           }}
           style={{
