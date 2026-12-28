@@ -1,0 +1,656 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { NEC_STATIONS, buildRoutesGeoJson, buildTrainsGeoJson } from './sim/amtrakSim';
+import { fetchAmtrakSnapshot, interpolateTrains } from './sim/amtrakFeed';
+
+const OSM_STYLE = {
+  version: 8,
+  sources: {
+    osm: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© OpenStreetMap contributors',
+    },
+  },
+  layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+};
+
+function hasUsableWebGL() {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl =
+      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false });
+    return Boolean(gl && typeof gl.getParameter === 'function');
+  } catch {
+    return false;
+  }
+}
+
+function projectLngLat([lng, lat], view, width, height) {
+  const scale = 256 * Math.pow(2, view.zoom);
+  const rad = (lat * Math.PI) / 180;
+  const x = ((lng + 180) / 360) * scale;
+  const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * scale;
+
+  const cRad = (view.center[1] * Math.PI) / 180;
+  const cx = ((view.center[0] + 180) / 360) * scale;
+  const cy = ((1 - Math.log(Math.tan(cRad) + 1 / Math.cos(cRad)) / Math.PI) / 2) * scale;
+
+  return [width / 2 + (x - cx), height / 2 + (y - cy)];
+}
+
+function distanceMiles([lng1, lat1], [lng2, lat2]) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function initialSnapshot() {
+  const simGeo = buildTrainsGeoJson(Date.now() / 1000);
+  return {
+    source: 'sim-fallback',
+    updatedAt: Date.now(),
+    stations: NEC_STATIONS,
+    trains: (simGeo.features || []).map((f) => ({
+      id: f.properties?.id,
+      number: f.properties?.number || f.properties?.id,
+      name: f.properties?.name || 'NEC Train',
+      route: f.properties?.route || 'Northeast Corridor',
+      color: f.properties?.color || '#f59e0b',
+      coords: f.geometry.coordinates,
+      heading: f.properties?.heading ?? null,
+      speedMph: f.properties?.speedMph ?? 95,
+      delayMin: f.properties?.delayMin ?? 0,
+      status: f.properties?.status || 'Simulated',
+      nextStop: f.properties?.nextStop || '30th St',
+      eta: f.properties?.eta || 'In transit',
+      stops: f.properties?.stops || [],
+    })),
+  };
+}
+
+export default function App() {
+  const containerRef = useRef(null);
+  const canvas2dRef = useRef(null);
+  const mapRef = useRef(null);
+  const viewRef = useRef({ center: [-75.35, 39.95], zoom: 6.8 });
+
+  const snapshotRef = useRef(initialSnapshot());
+  const trainsRef = useRef([]);
+  const pausedRef = useRef(false);
+  const speedRef = useRef(1);
+  const userPosRef = useRef(null);
+
+  const [selected, setSelected] = useState(null);
+  const [status, setStatus] = useState('Connecting...');
+  const [sourceLabel, setSourceLabel] = useState('sim-fallback');
+  const [trainCount, setTrainCount] = useState(snapshotRef.current.trains.length);
+  const [paused, setPaused] = useState(false);
+  const [speedMultiplier, setSpeedMultiplier] = useState(1);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [boardStation, setBoardStation] = useState('PHL');
+  const [userLocation, setUserLocation] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [trainsList, setTrainsList] = useState(snapshotRef.current.trains);
+  const [mode, setMode] = useState(() => (hasUsableWebGL() ? 'webgl' : 'fallback2d'));
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    speedRef.current = speedMultiplier;
+  }, [speedMultiplier]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const poll = async () => {
+      const controller = new AbortController();
+      const snap = await fetchAmtrakSnapshot(controller.signal);
+      if (cancelled) return;
+      snapshotRef.current = snap;
+      setSourceLabel(snap.source);
+      setTrainCount(snap.trains.length);
+      setTrainsList(snap.trains);
+      setStatus(snap.source === 'sim-fallback' ? 'Sim + Virtual' : 'Live GPS');
+    };
+
+    poll();
+    const interval = setInterval(poll, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
+    let rafId = 0;
+    let disposed = false;
+    const markers = new Map();
+    let userMarker = null;
+    let lastListSync = 0;
+
+    const syncMapMarkers = (map, geojson) => {
+      const seen = new Set();
+      for (const feat of geojson.features || []) {
+        const props = feat.properties || {};
+        const id = props.id || props.number;
+        const coords = feat.geometry?.coordinates;
+        if (!id || !coords) continue;
+        seen.add(id);
+
+        let marker = markers.get(id);
+        if (!marker) {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
+          el.style.cssText = `
+            width: 18px;
+            height: 18px;
+            border-radius: 999px;
+            background: ${props.color || '#f59e0b'};
+            border: 3px solid #ffffff;
+            box-shadow: 0 0 0 2px #090d16, 0 4px 12px rgba(0,0,0,0.6);
+            cursor: pointer;
+            padding: 0;
+          `;
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            setSelected({ ...props, coords });
+          });
+          marker = new map.Marker({ element: el }).setLngLat(coords).addTo(map.__instance);
+          markers.set(id, marker);
+        } else {
+          marker.setLngLat(coords);
+        }
+      }
+
+      for (const [id, marker] of markers.entries()) {
+        if (!seen.has(id)) {
+          marker.remove();
+          markers.delete(id);
+        }
+      }
+
+      if (userPosRef.current) {
+        if (!userMarker) {
+          const el = document.createElement('div');
+          el.title = 'Your GPS location';
+          el.style.cssText = `
+            width: 14px;
+            height: 14px;
+            border-radius: 999px;
+            background: #22c55e;
+            border: 3px solid #ffffff;
+            box-shadow: 0 0 0 3px rgba(34,197,94,0.35);
+          `;
+          userMarker = new map.Marker({ element: el })
+            .setLngLat(userPosRef.current)
+            .addTo(map.__instance);
+        } else {
+          userMarker.setLngLat(userPosRef.current);
+        }
+      }
+    };
+
+    const run2dLoop = () => {
+      const draw = () => {
+        if (disposed) return;
+        const now = Date.now();
+        const { routes, trainsGeoJson } = interpolateTrains(
+          snapshotRef.current,
+          now,
+          speedRef.current,
+          pausedRef.current
+        );
+        trainsRef.current = trainsGeoJson.features || [];
+
+        const canvas = canvas2dRef.current;
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = window.devicePixelRatio || 1;
+          const w = Math.max(1, Math.floor(rect.width * dpr));
+          const h = Math.max(1, Math.floor(rect.height * dpr));
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+          }
+
+          const ctx = canvas.getContext('2d');
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, rect.width, rect.height);
+          ctx.fillStyle = '#090d16';
+          ctx.fillRect(0, 0, rect.width, rect.height);
+
+          for (const feat of routes?.features || []) {
+            const coords = feat.geometry?.coordinates || [];
+            if (coords.length < 2) continue;
+            ctx.beginPath();
+            coords.forEach((pt, i) => {
+              const [x, y] = projectLngLat(pt, viewRef.current, rect.width, rect.height);
+              if (i === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            });
+            ctx.strokeStyle = feat.properties?.color || '#38bdf8';
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+          }
+
+          for (const st of NEC_STATIONS) {
+            const [x, y] = projectLngLat(st.coords, viewRef.current, rect.width, rect.height);
+            ctx.beginPath();
+            ctx.arc(x, y, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fill();
+            ctx.font = '12px system-ui, sans-serif';
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(st.label, x + 8, y + 4);
+          }
+
+          for (const feat of trainsRef.current) {
+            const [x, y] = projectLngLat(
+              feat.geometry.coordinates,
+              viewRef.current,
+              rect.width,
+              rect.height
+            );
+            ctx.beginPath();
+            ctx.arc(x, y, 8, 0, Math.PI * 2);
+            ctx.fillStyle = feat.properties?.color || '#f59e0b';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+          }
+
+          if (userPosRef.current) {
+            const [ux, uy] = projectLngLat(
+              userPosRef.current,
+              viewRef.current,
+              rect.width,
+              rect.height
+            );
+            ctx.beginPath();
+            ctx.arc(ux, uy, 7, 0, Math.PI * 2);
+            ctx.fillStyle = '#22c55e';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+          }
+        }
+
+        if (now - lastListSync > 2000) {
+          lastListSync = now;
+          setTrainsList(trainsRef.current.map((f) => ({ ...f.properties, coords: f.geometry.coordinates })));
+        }
+
+        rafId = requestAnimationFrame(draw);
+      };
+      rafId = requestAnimationFrame(draw);
+    };
+
+    if (mode === 'fallback2d') {
+      run2dLoop();
+      return () => {
+        disposed = true;
+        cancelAnimationFrame(rafId);
+      };
+    }
+
+    (async () => {
+      try {
+        const maplibre = await import('maplibre-gl');
+        if (disposed || !containerRef.current) return;
+
+        const map = new maplibre.Map({
+          container: containerRef.current,
+          style: OSM_STYLE,
+          center: viewRef.current.center,
+          zoom: viewRef.current.zoom,
+        });
+        mapRef.current = map;
+
+        map.on('load', () => {
+          if (disposed) return;
+          const initial = interpolateTrains(snapshotRef.current, Date.now(), 1, false);
+          map.addSource('nec-routes', { type: 'geojson', data: initial.routes });
+          map.addLayer({
+            id: 'nec-routes-line',
+            type: 'line',
+            source: 'nec-routes',
+            paint: { 'line-color': '#0284c7', 'line-width': 5, 'line-opacity': 0.95 },
+          });
+
+          const tick = () => {
+            if (disposed) return;
+            const now = Date.now();
+            const { trainsGeoJson } = interpolateTrains(
+              snapshotRef.current,
+              now,
+              speedRef.current,
+              pausedRef.current
+            );
+            trainsRef.current = trainsGeoJson.features || [];
+            syncMapMarkers({ Marker: maplibre.Marker, __instance: map }, trainsGeoJson);
+
+            if (now - lastListSync > 2000) {
+              lastListSync = now;
+              setTrainsList(
+                trainsRef.current.map((f) => ({ ...f.properties, coords: f.geometry.coordinates }))
+              );
+            }
+            rafId = requestAnimationFrame(tick);
+          };
+          rafId = requestAnimationFrame(tick);
+        });
+      } catch {
+        setMode('fallback2d');
+        run2dLoop();
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      for (const marker of markers.values()) marker.remove();
+      markers.clear();
+      userMarker?.remove();
+      mapRef.current?.remove();
+    };
+  }, [mode]);
+
+  const jumpTo = (station) => {
+    viewRef.current = { center: station.coords, zoom: station.zoom || 9.5 };
+    mapRef.current?.flyTo({ center: station.coords, zoom: station.zoom || 9.5 });
+  };
+
+  const locateNearMe = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('GPS unsupported');
+      return;
+    }
+    setGpsStatus('Locating...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = [pos.coords.longitude, pos.coords.latitude];
+        userPosRef.current = coords;
+        setUserLocation(coords);
+
+        let nearest = NEC_STATIONS[0];
+        let bestDist = Infinity;
+        for (const st of NEC_STATIONS) {
+          const d = distanceMiles(coords, st.coords);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = st;
+          }
+        }
+        setBoardStation(nearest.id);
+        setGpsStatus(`Near ${nearest.label} (${bestDist.toFixed(1)} mi)`);
+        viewRef.current = { center: coords, zoom: 8.5 };
+        mapRef.current?.flyTo({ center: coords, zoom: 8.5 });
+      },
+      () => setGpsStatus('GPS denied'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleFallbackClick = (e) => {
+    if (mode !== 'fallback2d' || !canvas2dRef.current) return;
+    const rect = canvas2dRef.current.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    for (const feat of trainsRef.current) {
+      const [x, y] = projectLngLat(
+        feat.geometry.coordinates,
+        viewRef.current,
+        rect.width,
+        rect.height
+      );
+      if (Math.hypot(mx - x, my - y) <= 18) {
+        setSelected({ ...feat.properties, coords: feat.geometry.coordinates });
+        return;
+      }
+    }
+  };
+
+  const boardTrains = useMemo(() => {
+    const code = boardStation.toUpperCase();
+    const matching = trainsList.filter((t) => {
+      const stops = Array.isArray(t.stops) ? t.stops : [];
+      const inStops = stops.some((s) => String(s?.code || '').toUpperCase() === code);
+      const inNext = String(t.nextStop || '').toUpperCase().includes(code);
+      return inStops || inNext;
+    });
+    return matching.length > 0 ? matching : trainsList;
+  }, [trainsList, boardStation]);
+
+  return (
+    <div style={{ position: 'relative', width: '100vw', height: '100vh', background: '#090d16' }}>
+      <div
+        style={{
+          position: 'absolute',
+          top: 12,
+          left: 12,
+          zIndex: 10,
+          display: 'flex',
+          gap: 8,
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          background: 'rgba(9,13,22,0.9)',
+          padding: '8px 12px',
+          borderRadius: 10,
+          border: '1px solid rgba(255,255,255,0.14)',
+        }}
+      >
+        <strong style={{ color: '#fff', marginRight: 2 }}>AmtrakWay</strong>
+        <span style={{ color: '#34d399', fontSize: 12 }}>{status}</span>
+        <span style={{ color: '#94a3b8', fontSize: 12 }}>{sourceLabel}</span>
+        <span style={{ color: '#38bdf8', fontSize: 12 }}>{trainCount} trains</span>
+
+        <button
+          onClick={() => setPaused((p) => !p)}
+          style={{
+            background: '#162033',
+            color: '#e2e8f0',
+            border: '1px solid #334155',
+            borderRadius: 6,
+            padding: '4px 9px',
+            cursor: 'pointer',
+          }}
+        >
+          {paused ? 'Play' : 'Pause'}
+        </button>
+
+        <button
+          onClick={() => setSpeedMultiplier((s) => (s === 1 ? 3 : 1))}
+          style={{
+            background: speedMultiplier > 1 ? '#0369a1' : '#162033',
+            color: '#e2e8f0',
+            border: '1px solid #334155',
+            borderRadius: 6,
+            padding: '4px 9px',
+            cursor: 'pointer',
+          }}
+        >
+          {speedMultiplier}x
+        </button>
+
+        <button
+          onClick={locateNearMe}
+          style={{
+            background: '#14532d',
+            color: '#dcfce7',
+            border: '1px solid #22c55e',
+            borderRadius: 6,
+            padding: '4px 9px',
+            cursor: 'pointer',
+          }}
+        >
+          Near Me
+        </button>
+        {gpsStatus && <span style={{ color: '#86efac', fontSize: 12 }}>{gpsStatus}</span>}
+
+        <button
+          onClick={() => setBoardOpen((o) => !o)}
+          style={{
+            background: boardOpen ? '#1d4ed8' : '#162033',
+            color: '#fff',
+            border: '1px solid #3b82f6',
+            borderRadius: 6,
+            padding: '4px 10px',
+            cursor: 'pointer',
+          }}
+        >
+          Board
+        </button>
+
+        <button
+          onClick={() => jumpTo({ id: 'NEC', label: 'Corridor', coords: [-75.35, 39.95], zoom: 6.8 })}
+          style={{
+            background: '#162033',
+            color: '#e2e8f0',
+            border: '1px solid #334155',
+            borderRadius: 6,
+            padding: '4px 9px',
+            cursor: 'pointer',
+          }}
+        >
+          Corridor
+        </button>
+
+        {NEC_STATIONS.map((st) => (
+          <button
+            key={st.id}
+            onClick={() => {
+              setBoardStation(st.id);
+              jumpTo(st);
+            }}
+            style={{
+              background: boardStation === st.id ? '#1e3a8a' : '#162033',
+              color: '#e2e8f0',
+              border: '1px solid #334155',
+              borderRadius: 6,
+              padding: '4px 9px',
+              cursor: 'pointer',
+            }}
+          >
+            {st.label}
+          </button>
+        ))}
+      </div>
+
+      {boardOpen && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 64,
+            right: 12,
+            width: 310,
+            maxHeight: '72vh',
+            overflowY: 'auto',
+            zIndex: 10,
+            background: 'rgba(9,13,22,0.94)',
+            color: '#e2e8f0',
+            padding: 12,
+            borderRadius: 10,
+            border: '1px solid rgba(255,255,255,0.16)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <strong>Station Board · {boardStation}</strong>
+            <button onClick={() => setBoardOpen(false)}>Close</button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {boardTrains.slice(0, 12).map((t) => (
+              <button
+                key={t.id || t.number}
+                onClick={() => {
+                  setSelected(t);
+                  if (Array.isArray(t.coords)) {
+                    viewRef.current = { center: t.coords, zoom: 9 };
+                    mapRef.current?.flyTo({ center: t.coords, zoom: 9 });
+                  }
+                }}
+                style={{
+                  textAlign: 'left',
+                  background: '#162033',
+                  color: '#f8fafc',
+                  border: '1px solid #334155',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>{t.name || `#${t.number}`}</strong>
+                  <span style={{ color: '#38bdf8', fontSize: 12 }}>
+                    {t.speedMph ? `${t.speedMph} mph` : t.status}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                  Next: {t.nextStop || 'En route'} {t.eta ? `· ${t.eta}` : ''}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {selected && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 16,
+            left: 16,
+            zIndex: 10,
+            minWidth: 260,
+            background: 'rgba(9,13,22,0.94)',
+            color: '#fff',
+            padding: '12px 14px',
+            borderRadius: 10,
+            border: '1px solid rgba(255,255,255,0.16)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+            <strong>{selected.name || `Train #${selected.number}`}</strong>
+            <button onClick={() => setSelected(null)}>Close</button>
+          </div>
+          <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>
+            Route: {selected.route || 'Northeast Corridor'}
+          </div>
+          <div style={{ fontSize: 12, color: '#38bdf8', marginTop: 2 }}>
+            Speed: {selected.speedMph ?? '—'} mph · Delay: {selected.delayMin ?? 0} min
+          </div>
+          <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+            Next stop: {selected.nextStop || 'En route'} {selected.eta ? `(${selected.eta})` : ''}
+          </div>
+          {userLocation && Array.isArray(selected.coords) && (
+            <div style={{ fontSize: 12, color: '#86efac', marginTop: 2 }}>
+              Distance from you: {distanceMiles(userLocation, selected.coords).toFixed(1)} mi
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        style={{ width: '100%', height: '100%', display: mode === 'webgl' ? 'block' : 'none' }}
+      />
+      <canvas
+        ref={canvas2dRef}
+        onClick={handleFallbackClick}
+        style={{ width: '100%', height: '100%', display: mode === 'fallback2d' ? 'block' : 'none' }}
+      />
+    </div>
+  );
+}
