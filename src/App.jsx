@@ -125,6 +125,7 @@ export default function App() {
   const [boardOpen, setBoardOpen] = useState(false);
   const [corridorOnly, setCorridorOnly] = useState(true);
   const [feedMode, setFeedMode] = useState("live");
+  const [refreshTick, setRefreshTick] = useState(0);
   const [boardStation, setBoardStation] = useState('PHL');
   const [userLocation, setUserLocation] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('');
@@ -152,7 +153,7 @@ export default function App() {
 
     const poll = async () => {
       const controller = new AbortController();
-      const snap = await fetchAmtrakSnapshot(controller.signal, feedModeRef.current);
+      const snap = await fetchAmtrakSnapshot(controller.signal, feedMode);
       if (cancelled) return;
       snapshotRef.current = snap;
       setSourceLabel(snap.source);
@@ -562,17 +563,41 @@ export default function App() {
         </button>
 
         <button
-          onClick={() => jumpTo({ id: 'NEC', label: 'Corridor', coords: [-75.35, 39.95], zoom: 6.8 })}
+          type="button"
+          onClick={() => {
+            const next = !corridorOnly;
+            setCorridorOnly(next);
+            if (next) jumpTo({ id: 'NEC', label: 'Corridor', coords: [-75.35, 39.95], zoom: 6.8 });
+          }}
           style={{
-            background: '#162033',
-            color: '#e2e8f0',
-            border: '1px solid #334155',
+            background: corridorOnly ? '#0f766e' : '#162033',
+            color: '#fff',
+            border: '1px solid #2dd4bf',
             borderRadius: 6,
             padding: '4px 9px',
             cursor: 'pointer',
           }}
         >
-          Corridor
+          {corridorOnly ? 'Corridor' : 'All US'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const next = feedMode === 'live' ? 'virtual' : 'live';
+            if (typeof feedModeRef !== "undefined") feedModeRef.current = next;
+            setFeedMode(next);
+            setRefreshTick((n) => n + 1);
+          }}
+          style={{
+            background: feedMode === 'virtual' ? '#7c2d12' : '#162033',
+            color: '#fff',
+            border: '1px solid #fb923c',
+            borderRadius: 6,
+            padding: '4px 9px',
+            cursor: 'pointer',
+          }}
+        >
+          {feedMode === 'virtual' ? 'Virtual' : 'Live'}
         </button>
 
         {NEC_STATIONS.map((st) => (
