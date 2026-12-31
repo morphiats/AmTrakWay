@@ -631,7 +631,7 @@ export default function App() {
               fetchAmtrakSnapshot(undefined, 'virtual').then((snap) => {
                 snapshotRef.current = snap;
                 setSourceLabel(snap.source);
-                setStatus('Virtual Sim');
+                setStatus('Virtual Sim'); setSourceLabel('virtual');
                 setTrainCount(snap.trains.length);
                 setTrainsList(snap.trains);
               });
