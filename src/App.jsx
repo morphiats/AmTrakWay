@@ -554,7 +554,7 @@ export default function App() {
                   : view === "top"
                     ? 0
                     : map.getBearing();
-                const nextPitch = view === "top" ? 0 : view === "side" ? 75 : 60;
+                const nextPitch = view === "top" ? 0 : view === "side" ? 42 : view === "orbit" ? 38 : 28;
                 map.easeTo({
                   center: [pos.lng, pos.lat],
                   bearing: nextBearing,
@@ -883,12 +883,16 @@ export default function App() {
             bottom: 16,
             left: 16,
             zIndex: 10,
-            minWidth: 260,
-            background: 'rgba(9,13,22,0.94)',
-            color: '#fff',
-            padding: '12px 14px',
-            borderRadius: 10,
-            border: '1px solid rgba(255,255,255,0.16)',
+            minWidth: 276,
+            background: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(20px) saturate(180%)',
+            WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+            color: '#f8fafc',
+            padding: '14px 16px',
+            borderRadius: 18,
+            border: '1px solid rgba(255,255,255,0.22)',
+            boxShadow: '0 20px 50px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.18)',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
@@ -909,7 +913,7 @@ export default function App() {
             Next stop: {selected.nextStop || 'En route'} {formatTime(selected.eta) ? `(${formatTime(selected.eta)})` : ''}
           </div>
           
-          <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+          <div style={{ display: "flex", gap: 2, marginTop: 10, padding: 3, borderRadius: 12, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.1)" }}>
             {[
               ["ride", "Ride"],
               ["top", "Top"],
@@ -924,20 +928,23 @@ export default function App() {
                   cameraViewRef.current = mode;
                   const m = mapRef.current;
                   if (!m) return;
-                  if (mode === "top") m.easeTo({ pitch: 0, bearing: 0, zoom: 13.5, duration: 500 });
-                  else if (mode === "side") m.easeTo({ pitch: 75, zoom: 13.8, duration: 500 });
-                  else if (mode === "ride") m.easeTo({ pitch: 60, zoom: 12.8, duration: 500 });
-                  else m.easeTo({ pitch: 62, zoom: 13.2, duration: 500 });
+                  if (mode === "top") m.easeTo({ pitch: 0, bearing: 0, zoom: 13.2, duration: 550 });
+                  else if (mode === "side") m.easeTo({ pitch: 42, zoom: 12.8, duration: 550 });
+                  else if (mode === "ride") m.easeTo({ pitch: 28, zoom: 12.4, duration: 550 });
+                  else m.easeTo({ pitch: 38, zoom: 12.6, duration: 550 });
                 }}
                 style={{
-                  padding: "3px 8px",
+                  flex: 1,
+                  padding: "5px 8px",
                   fontSize: 11,
-                  borderRadius: 6,
-                  border: "1px solid rgba(255,255,255,0.22)",
-                  background: cameraView === mode ? "#38bdf8" : "rgba(255,255,255,0.08)",
-                  color: cameraView === mode ? "#090d16" : "#e2e8f0",
-                  fontWeight: cameraView === mode ? 700 : 500,
+                  borderRadius: 9,
+                  border: "none",
+                  background: cameraView === mode ? "rgba(255,255,255,0.92)" : "transparent",
+                  color: cameraView === mode ? "#0f172a" : "#cbd5e1",
+                  fontWeight: cameraView === mode ? 600 : 500,
+                  boxShadow: cameraView === mode ? "0 1px 4px rgba(0,0,0,0.22)" : "none",
                   cursor: "pointer",
+                  transition: "all 180ms ease",
                 }}
               >
                 {label}
