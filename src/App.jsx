@@ -190,6 +190,10 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [cameraView, setCameraView] = useState("ride");
   const cameraViewRef = useRef("ride");
+  const followLockedRef = useRef(true);
+  const [followLocked, setFollowLocked] = useState(true);
+  const [orbitPaused, setOrbitPaused] = useState(false);
+  const orbitPausedRef = useRef(false);
   const [status, setStatus] = useState('Connecting...');
   const [sourceLabel, setSourceLabel] = useState('sim-fallback');
   const [trainCount, setTrainCount] = useState(snapshotRef.current.trains.length);
@@ -549,19 +553,21 @@ export default function App() {
               const pos = fm?.getLngLat?.();
               if (pos) {
                 const view = cameraViewRef.current;
-                const nextBearing = view === "orbit"
-                  ? (map.getBearing() + 0.35) % 360
+                const nextBearing = view === "orbit" && !orbitPausedRef.current
+                  ? (map.getBearing() + 0.12) % 360
                   : view === "top"
                     ? 0
                     : map.getBearing();
-                const nextPitch = view === "top" ? 0 : view === "side" ? 42 : view === "orbit" ? 38 : 28;
-                map.easeTo({
-                  center: [pos.lng, pos.lat],
-                  bearing: nextBearing,
-                  pitch: nextPitch,
-                  duration: 140,
-                  easing: (t) => t,
-                });
+                const nextPitch = view === "top" ? 0 : view === "side" ? 36 : view === "orbit" ? 32 : 24;
+                if (followLockedRef.current) {
+                  map.easeTo({
+                    center: [pos.lng, pos.lat],
+                    bearing: nextBearing,
+                    pitch: nextPitch,
+                    duration: 240,
+                    easing: (t) => t,
+                  });
+                }
               }
             }
 
