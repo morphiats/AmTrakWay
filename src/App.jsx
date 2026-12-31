@@ -188,6 +188,8 @@ export default function App() {
   const userPosRef = useRef(null);
 
   const [selected, setSelected] = useState(null);
+  const [cameraView, setCameraView] = useState("ride");
+  const cameraViewRef = React.useRef("ride");
   const [status, setStatus] = useState('Connecting...');
   const [sourceLabel, setSourceLabel] = useState('sim-fallback');
   const [trainCount, setTrainCount] = useState(snapshotRef.current.trains.length);
@@ -340,7 +342,7 @@ export default function App() {
             const livePos = liveMarker?.getLngLat?.();
             const target = livePos ? [livePos.lng, livePos.lat] : coords;
             followId = id;
-            setSelected({ ...props, coords: target });
+            cameraViewRef.current = "ride"; setCameraView("ride"); setSelected({ ...props, coords: target });
             map.__instance?.flyTo({ center: target, zoom: 12.2, speed: 1.4, curve: 1.2, essential: true });
             map.__instance?.flyTo({ center: coords, zoom: 11.5, duration: 900 });
           });
@@ -545,7 +547,22 @@ export default function App() {
             if (followId && !map.isMoving()) {
               const fm = markers.get(followId);
               const pos = fm?.getLngLat?.();
-              if (pos) map.setCenter([pos.lng, pos.lat]);
+              if (pos) {
+                const view = cameraViewRef.current;
+                const nextBearing = view === "orbit"
+                  ? (map.getBearing() + 0.35) % 360
+                  : view === "top"
+                    ? 0
+                    : map.getBearing();
+                const nextPitch = view === "top" ? 0 : view === "side" ? 75 : 60;
+                map.easeTo({
+                  center: [pos.lng, pos.lat],
+                  bearing: nextBearing,
+                  pitch: nextPitch,
+                  duration: 140,
+                  easing: (t) => t,
+                });
+              }
             }
 
             if (now - lastListSync > 2000) {
