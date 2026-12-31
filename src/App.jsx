@@ -334,6 +334,7 @@ export default function App() {
           el.addEventListener("click", (ev) => {
             ev.stopPropagation();
             setSelected({ ...props, coords });
+            map.__instance?.flyTo({ center: coords, zoom: 11.5, duration: 900 });
           });
           marker = new map.Marker({ element: el, anchor: "center" }).setLngLat(coords).addTo(map.__instance);
           markers.set(id, marker);
