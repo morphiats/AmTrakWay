@@ -194,6 +194,8 @@ export default function App() {
   const [followLocked, setFollowLocked] = useState(true);
   const [orbitPaused, setOrbitPaused] = useState(false);
   const orbitPausedRef = useRef(false);
+  const orbitAngleRef = useRef(0);
+  const userInteractingRef = useRef(false);
   const [status, setStatus] = useState('Connecting...');
   const [sourceLabel, setSourceLabel] = useState('sim-fallback');
   const [trainCount, setTrainCount] = useState(snapshotRef.current.trains.length);
@@ -525,7 +527,15 @@ export default function App() {
         });
         mapRef.current = map;
 
-        map.on('dragstart', () => { followId = null; });
+        map.on('dragstart', () => { followId = null; followLockedRef.current = false; setFollowLocked(false); });
+        const onInteractStart = () => { userInteractingRef.current = true; };
+        const onInteractEnd = () => { userInteractingRef.current = false; };
+        map.on('mousedown', onInteractStart);
+        map.on('touchstart', onInteractStart);
+        map.on('wheel', onInteractStart);
+        map.on('mouseup', onInteractEnd);
+        map.on('touchend', onInteractEnd);
+        map.on('moveend', onInteractEnd);
         map.on('load', () => {
           if (disposed) return;
           const initial = interpolateTrains(snapshotRef.current, Date.now(), 1, false);
@@ -548,26 +558,25 @@ export default function App() {
             );
             trainsRef.current = trainsGeoJson.features || [];
             syncMapMarkers({ Marker: maplibre.Marker, __instance: map }, trainsGeoJson);
-            if (followId && !map.isMoving()) {
+            if (followId && followLockedRef.current && !userInteractingRef.current) {
               const fm = markers.get(followId);
               const pos = fm?.getLngLat?.();
               if (pos) {
                 const view = cameraViewRef.current;
-                const nextBearing = view === "orbit" && !orbitPausedRef.current
-                  ? (map.getBearing() + 0.12) % 360
-                  : view === "top"
-                    ? 0
-                    : map.getBearing();
-                const nextPitch = view === "top" ? 0 : view === "side" ? 36 : view === "orbit" ? 32 : 24;
-                if (followLockedRef.current) {
-                  map.easeTo({
-                    center: [pos.lng, pos.lat],
-                    bearing: nextBearing,
-                    pitch: nextPitch,
-                    duration: 240,
-                    easing: (t) => t,
-                  });
+                const heading = typeof selected?.heading === "number" ? selected.heading : map.getBearing();
+                if (view === "orbit" && !orbitPausedRef.current) {
+                  orbitAngleRef.current = (orbitAngleRef.current + 0.45) % 360;
                 }
+                const targetBearing =
+                  view === "top" ? heading :
+                  view === "orbit" ? (heading + orbitAngleRef.current) % 360 :
+                  heading;
+                const targetPitch = view === "top" ? 0 : view === "side" ? 42 : view === "orbit" ? 36 : 30;
+                map.jumpTo({
+                  center: [pos.lng, pos.lat],
+                  bearing: targetBearing,
+                  pitch: targetPitch,
+                });
               }
             }
 
