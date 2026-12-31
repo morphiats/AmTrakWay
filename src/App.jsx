@@ -270,16 +270,42 @@ export default function App() {
         html: `
           <span class="amtrak-virtual-label">${badgeText}</span>
           <span class="amtrak-virtual-consist" style="transform:rotate(${rot}deg)">
-            <svg viewBox="0 0 68 20" width="58" height="17" aria-hidden="true">
-              <rect x="2" y="4" width="14" height="12" rx="2.5" fill="#1e293b" stroke="#ffffff" stroke-width="1.5"/>
-              <rect x="18" y="4" width="14" height="12" rx="2.5" fill="#0f172a" stroke="#ffffff" stroke-width="1.5"/>
-              <path d="M34 4 H53 Q64 10 53 16 H34 Z" fill="${color}" stroke="#ffffff" stroke-width="1.5"/>
-              <rect x="6" y="8" width="36" height="4" rx="1.5" fill="${color}"/>
-              <circle cx="55" cy="10" r="2.2" fill="#fef08a"/>
+            <svg viewBox="0 0 112 22" width="96" height="19" aria-hidden="true">
+              <rect x="2" y="3" width="108" height="16" rx="4" fill="#0b1120" opacity="0.45"/>
+              <g stroke="#0f172a" stroke-width="1.2">
+                <rect x="4" y="4" width="32" height="14" rx="3" fill="#cbd5e1"/>
+                <rect x="38" y="4" width="34" height="14" rx="2.5" fill="#e2e8f0"/>
+                <rect x="74" y="4" width="34" height="14" rx="3" fill="#cbd5e1"/>
+              </g>
+              <rect x="4" y="9.2" width="104" height="3.6" fill="${color}"/>
+              <g fill="#1e293b">
+                <rect x="9" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="16" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="23" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="9" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="16" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="23" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="43" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="50" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="57" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="64" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="43" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="50" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="57" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="64" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="79" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="86" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="93" y="6" width="5" height="2.6" rx="0.6"/>
+                <rect x="79" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="86" y="13.4" width="5" height="2.6" rx="0.6"/>
+                <rect x="93" y="13.4" width="5" height="2.6" rx="0.6"/>
+              </g>
+              <line x1="37" y1="4.5" x2="37" y2="17.5" stroke="#334155" stroke-width="1.5"/>
+              <line x1="73" y1="4.5" x2="73" y2="17.5" stroke="#334155" stroke-width="1.5"/>
+              <circle cx="106.5" cy="11" r="1.7" fill="#fef08a"/>
             </svg>
           </span>
-        `,
-      };
+        `,      };
     };
 
     const syncMapMarkers = (map, geojson) => {
