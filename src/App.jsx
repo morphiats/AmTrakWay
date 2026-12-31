@@ -64,6 +64,8 @@ if (typeof document !== "undefined" && !document.getElementById(SUBWAY_STYLE_ID)
       justify-content: center;
       filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
       transform-origin: center center;
+    
+      pointer-events: none;
     }
   `;
   document.head.appendChild(style);
@@ -339,7 +341,7 @@ export default function App() {
             const target = livePos ? [livePos.lng, livePos.lat] : coords;
             followId = id;
             setSelected({ ...props, coords: target });
-            map.__instance?.flyTo({ center: target, zoom: 11.5, duration: 900 });
+            map.__instance?.flyTo({ center: target, zoom: 12.2, speed: 1.4, curve: 1.2, essential: true });
             map.__instance?.flyTo({ center: coords, zoom: 11.5, duration: 900 });
           });
           marker = new map.Marker({ element: el, anchor: "center" }).setLngLat(coords).addTo(map.__instance);
@@ -347,10 +349,24 @@ export default function App() {
         } else {
           const el = marker.getElement?.();
           if (el) {
-            el.className = markup.className;
-            el.title = title;
-            el.style.background = markup.background;
-            el.innerHTML = markup.html;
+            if (el.className !== markup.className) {
+              el.className = markup.className;
+              el.style.background = markup.background;
+              el.innerHTML = markup.html;
+            } else if (markup.className === "amtrak-virtual-marker") {
+              const heading = typeof props.heading === "number" && Number.isFinite(props.heading) ? props.heading : 0;
+              const consist = el.querySelector(".amtrak-virtual-consist");
+              if (consist) consist.style.transform = `rotate(${heading - 90}deg)`;
+              const label = el.querySelector(".amtrak-virtual-label");
+              const badgeText = String(props.number || props.id || "TR").replace(/^#/, "");
+              if (label && label.textContent !== badgeText) label.textContent = badgeText;
+            } else {
+              el.style.background = markup.background;
+              const arrow = el.querySelector(".amtrak-subway-arrow");
+              const heading = typeof props.heading === "number" && Number.isFinite(props.heading) ? props.heading : 0;
+              if (arrow) arrow.style.transform = `rotate(${heading}deg)`;
+            }
+            if (el.title !== title) el.title = title;
           }
           if (Array.isArray(coords) && coords.length === 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
             marker.setLngLat(coords);
@@ -526,7 +542,7 @@ export default function App() {
             );
             trainsRef.current = trainsGeoJson.features || [];
             syncMapMarkers({ Marker: maplibre.Marker, __instance: map }, trainsGeoJson);
-            if (followId) {
+            if (followId && !map.isMoving()) {
               const fm = markers.get(followId);
               const pos = fm?.getLngLat?.();
               if (pos) map.setCenter([pos.lng, pos.lat]);
