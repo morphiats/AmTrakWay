@@ -24,38 +24,6 @@ if (typeof document !== "undefined" && !document.getElementById(SUBWAY_STYLE_ID)
       user-select: none;
       margin: 0;
     }
-    .amtrak-virtual-marker {
-      background: transparent;
-      border: 0;
-      padding: 0;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .amtrak-virtual-train {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
-      transform-origin: center center;
-    }
-    .amtrak-virtual-label {
-      position: absolute;
-      top: -15px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 1px 5px;
-      border-radius: 999px;
-      background: rgba(9, 13, 22, 0.9);
-      color: #ffffff;
-      border: 1px solid rgba(255, 255, 255, 0.7);
-      font-size: 9px;
-      font-weight: 700;
-      white-space: nowrap;
-      pointer-events: none;
-    }
     .amtrak-subway-pill.is-selected {
       outline: 2px solid #38bdf8;
       outline-offset: 2px;
@@ -247,19 +215,6 @@ export default function App() {
     let userMarker = null;
     let lastListSync = 0;
 
-    const renderVirtualTrainSvg = (color, headingDeg, badgeText) => `
-    <div class="amtrak-virtual-train" style="--train-color:${color};transform:rotate(${headingDeg}deg)">
-      <svg viewBox="0 0 64 20" width="54" height="17" aria-hidden="true">
-        <rect x="3" y="4" width="14" height="12" rx="3" fill="#0f172a" stroke="#ffffff" stroke-width="1.6"/>
-        <rect x="19" y="4" width="14" height="12" rx="2.5" fill="#1e293b" stroke="#ffffff" stroke-width="1.6"/>
-        <path d="M35 4 H51 Q60 10 51 16 H35 Z" fill="${color}" stroke="#ffffff" stroke-width="1.6"/>
-        <rect x="7" y="8" width="32" height="4" rx="1.5" fill="${color}"/>
-        <circle cx="52" cy="10" r="2.2" fill="#fef08a"/>
-      </svg>
-      <span class="amtrak-virtual-label">${badgeText}</span>
-    </div>
-  `;
-
     const syncMapMarkers = (map, geojson) => {
       const seen = new Set();
       const visibleFeatures = corridorOnlyRef.current
@@ -274,20 +229,14 @@ export default function App() {
 
         let marker = markers.get(id);
         if (!marker) {
-          const isVirtual = /virtual|sim/i.test(String(props.status || '')) || String(id).startsWith('ner-') || String(id).startsWith('keystone-') || String(id).startsWith('acela-');
           const badgeText = String(props.number || props.id || 'TR').replace(/^#/, '');
-          const headingDeg = typeof props.heading === 'number' ? props.heading - 90 : -90;
+          const headingDeg = typeof props.heading === 'number' ? props.heading : 0;
           const el = document.createElement('button');
           el.type = 'button';
-          el.dataset.virtual = isVirtual ? '1' : '0';
-          el.className = isVirtual ? 'amtrak-virtual-marker' : 'amtrak-subway-pill';
+          el.className = 'amtrak-subway-pill';
           el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
-          if (isVirtual) {
-            el.innerHTML = renderVirtualTrainSvg(props.color || '#38bdf8', headingDeg, badgeText);
-          } else {
-            el.style.background = props.color || '#f59e0b';
-            el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${typeof props.heading === 'number' ? props.heading : 0}deg)">▲</span>`;
-          }
+          el.style.background = props.color || '#f59e0b';
+          el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
           el.addEventListener('click', (ev) => {
             ev.stopPropagation();
             setSelected({ ...props, coords });
@@ -297,19 +246,13 @@ export default function App() {
         } else {
           const el = marker.getElement?.();
           if (el) {
-            const isVirtual = /virtual|sim/i.test(String(props.status || '')) || String(id).startsWith('ner-') || String(id).startsWith('keystone-') || String(id).startsWith('acela-');
             const badgeText = String(props.number || props.id || 'TR').replace(/^#/, '');
-            const headingDeg = typeof props.heading === 'number' ? props.heading - 90 : -90;
-            el.dataset.virtual = isVirtual ? '1' : '0';
-            el.className = isVirtual ? 'amtrak-virtual-marker' : 'amtrak-subway-pill';
+            const headingDeg = typeof props.heading === 'number' ? props.heading : 0;
+            el.className = 'amtrak-subway-pill';
             el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
-            if (isVirtual) {
-              el.style.background = 'transparent';
-              el.innerHTML = renderVirtualTrainSvg(props.color || '#38bdf8', headingDeg, badgeText);
-            } else {
-              el.style.background = props.color || '#f59e0b';
-              el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${typeof props.heading === 'number' ? props.heading : 0}deg)">▲</span>`;
-            }
+            el.style.background = props.color || '#f59e0b';
+            el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
+          }
           if (Array.isArray(coords) && coords.length === 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
             marker.setLngLat(coords);
           }
