@@ -243,6 +243,7 @@ export default function App() {
     let rafId = 0;
     let disposed = false;
     const markers = new Map();
+    let followId = null;
     let userMarker = null;
     let lastListSync = 0;
 
@@ -333,7 +334,12 @@ export default function App() {
           el.innerHTML = markup.html;
           el.addEventListener("click", (ev) => {
             ev.stopPropagation();
-            setSelected({ ...props, coords });
+            const liveMarker = markers.get(id);
+            const livePos = liveMarker?.getLngLat?.();
+            const target = livePos ? [livePos.lng, livePos.lat] : coords;
+            followId = id;
+            setSelected({ ...props, coords: target });
+            map.__instance?.flyTo({ center: target, zoom: 11.5, duration: 900 });
             map.__instance?.flyTo({ center: coords, zoom: 11.5, duration: 900 });
           });
           marker = new map.Marker({ element: el, anchor: "center" }).setLngLat(coords).addTo(map.__instance);
@@ -497,6 +503,7 @@ export default function App() {
         });
         mapRef.current = map;
 
+        map.on('dragstart', () => { followId = null; });
         map.on('load', () => {
           if (disposed) return;
           const initial = interpolateTrains(snapshotRef.current, Date.now(), 1, false);
@@ -519,6 +526,11 @@ export default function App() {
             );
             trainsRef.current = trainsGeoJson.features || [];
             syncMapMarkers({ Marker: maplibre.Marker, __instance: map }, trainsGeoJson);
+            if (followId) {
+              const fm = markers.get(followId);
+              const pos = fm?.getLngLat?.();
+              if (pos) map.setCenter([pos.lng, pos.lat]);
+            }
 
             if (now - lastListSync > 2000) {
               lastListSync = now;
