@@ -22,6 +22,7 @@ if (typeof document !== "undefined" && !document.getElementById(SUBWAY_STYLE_ID)
       cursor: pointer;
       white-space: nowrap;
       user-select: none;
+      margin: 0;
     }
     .amtrak-subway-pill.is-selected {
       outline: 2px solid #38bdf8;
