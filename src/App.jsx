@@ -240,7 +240,7 @@ export default function App() {
             ev.stopPropagation();
             setSelected({ ...props, coords });
           });
-          marker = new map.Marker({ element: el }).setLngLat(coords).addTo(map.__instance);
+          marker = new map.Marker({ element: el, anchor: 'center' }).setLngLat(coords).addTo(map.__instance);
           markers.set(id, marker);
         } else {
           const el = marker.getElement?.();
@@ -252,7 +252,9 @@ export default function App() {
             el.style.background = props.color || '#f59e0b';
             el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
           }
-          marker.setLngLat(coords);
+          if (Array.isArray(coords) && coords.length === 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+            marker.setLngLat(coords);
+          }
         }
       }
 
@@ -275,7 +277,7 @@ export default function App() {
             border: 3px solid #ffffff;
             box-shadow: 0 0 0 3px rgba(34,197,94,0.35);
           `;
-          userMarker = new map.Marker({ element: el })
+          userMarker = new map.Marker({ element: el, anchor: 'center' })
             .setLngLat(userPosRef.current)
             .addTo(map.__instance);
         } else {
