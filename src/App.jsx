@@ -34,6 +34,37 @@ if (typeof document !== "undefined" && !document.getElementById(SUBWAY_STYLE_ID)
       font-size: 9px;
       line-height: 1;
     }
+    .amtrak-virtual-marker {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+    .amtrak-virtual-label {
+      margin-bottom: 2px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(9, 13, 22, 0.92);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .amtrak-virtual-consist {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
+      transform-origin: center center;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -215,6 +246,42 @@ export default function App() {
     let userMarker = null;
     let lastListSync = 0;
 
+    const isVirtualTrain = (props, id) =>
+      /virtual|sim/i.test(String(props.status || "")) ||
+      /^(ner|keystone|acela)-/i.test(String(id || ""));
+
+    const buildMarkerMarkup = (props, id) => {
+      const badgeText = String(props.number || props.id || "TR").replace(/^#/, "");
+      const heading = typeof props.heading === "number" && Number.isFinite(props.heading) ? props.heading : 0;
+      const color = props.color || "#f59e0b";
+
+      if (!isVirtualTrain(props, id)) {
+        return {
+          className: "amtrak-subway-pill",
+          background: color,
+          html: `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${heading}deg)">▲</span>`,
+        };
+      }
+
+      const rot = heading - 90;
+      return {
+        className: "amtrak-virtual-marker",
+        background: "transparent",
+        html: `
+          <span class="amtrak-virtual-label">${badgeText}</span>
+          <span class="amtrak-virtual-consist" style="transform:rotate(${rot}deg)">
+            <svg viewBox="0 0 68 20" width="58" height="17" aria-hidden="true">
+              <rect x="2" y="4" width="14" height="12" rx="2.5" fill="#1e293b" stroke="#ffffff" stroke-width="1.5"/>
+              <rect x="18" y="4" width="14" height="12" rx="2.5" fill="#0f172a" stroke="#ffffff" stroke-width="1.5"/>
+              <path d="M34 4 H53 Q64 10 53 16 H34 Z" fill="${color}" stroke="#ffffff" stroke-width="1.5"/>
+              <rect x="6" y="8" width="36" height="4" rx="1.5" fill="${color}"/>
+              <circle cx="55" cy="10" r="2.2" fill="#fef08a"/>
+            </svg>
+          </span>
+        `,
+      };
+    };
+
     const syncMapMarkers = (map, geojson) => {
       const seen = new Set();
       const visibleFeatures = corridorOnlyRef.current
@@ -228,36 +295,34 @@ export default function App() {
         seen.add(id);
 
         let marker = markers.get(id);
+        const markup = buildMarkerMarkup(props, id);
+        const title = `${props.name || "Train"} (${props.nextStop || "En route"})`;
+
         if (!marker) {
-          const badgeText = String(props.number || props.id || 'TR').replace(/^#/, '');
-          const headingDeg = typeof props.heading === 'number' ? props.heading : 0;
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.className = 'amtrak-subway-pill';
-          el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
-          el.style.background = props.color || '#f59e0b';
-          el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
-          el.addEventListener('click', (ev) => {
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = markup.className;
+          el.title = title;
+          el.style.background = markup.background;
+          el.innerHTML = markup.html;
+          el.addEventListener("click", (ev) => {
             ev.stopPropagation();
             setSelected({ ...props, coords });
           });
-          marker = new map.Marker({ element: el, anchor: 'center' }).setLngLat(coords).addTo(map.__instance);
+          marker = new map.Marker({ element: el, anchor: "center" }).setLngLat(coords).addTo(map.__instance);
           markers.set(id, marker);
         } else {
           const el = marker.getElement?.();
           if (el) {
-            const badgeText = String(props.number || props.id || 'TR').replace(/^#/, '');
-            const headingDeg = typeof props.heading === 'number' ? props.heading : 0;
-            el.className = 'amtrak-subway-pill';
-            el.title = `${props.name || 'Train'} (${props.nextStop || 'En route'})`;
-            el.style.background = props.color || '#f59e0b';
-            el.innerHTML = `<span>${badgeText}</span><span class="amtrak-subway-arrow" style="transform:rotate(${headingDeg}deg)">▲</span>`;
+            el.className = markup.className;
+            el.title = title;
+            el.style.background = markup.background;
+            el.innerHTML = markup.html;
           }
           if (Array.isArray(coords) && coords.length === 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
             marker.setLngLat(coords);
           }
-        }
-      }
+        }      }
 
       for (const [id, marker] of markers.entries()) {
         if (!seen.has(id)) {
