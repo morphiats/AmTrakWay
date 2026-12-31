@@ -189,7 +189,7 @@ export default function App() {
 
   const [selected, setSelected] = useState(null);
   const [cameraView, setCameraView] = useState("ride");
-  const cameraViewRef = React.useRef("ride");
+  const cameraViewRef = useRef("ride");
   const [status, setStatus] = useState('Connecting...');
   const [sourceLabel, setSourceLabel] = useState('sim-fallback');
   const [trainCount, setTrainCount] = useState(snapshotRef.current.trains.length);
