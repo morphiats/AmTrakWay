@@ -2,17 +2,6 @@ import { NEC_STATIONS, buildRoutesGeoJson, buildTrainsGeoJson } from './amtrakSi
 
 const LIVE_ENDPOINT = '/api/trains';
 const MAX_EXTRAPOLATION_SEC = 45;
-const prevCoordsById = new Map();
-
-function computeBearingDeg(prev, next) {
-  if (!Array.isArray(prev) || !Array.isArray(next) || prev.length < 2 || next.length < 2) return null;
-  const [lng1, lat1] = prev;
-  const [lng2, lat2] = next;
-  const dLng = lng2 - lng1;
-  const dLat = lat2 - lat1;
-  if (Math.hypot(dLng, dLat) < 1e-6) return null;
-  return (Math.atan2(dLng, dLat) * 180) / Math.PI;
-}
 
 function buildSimSnapshot(source = 'sim-fallback') {
   const nowSec = Date.now() / 1000;
@@ -74,17 +63,14 @@ export function interpolateTrains(snapshot, nowMs, speedMultiplier = 1, paused =
     const features = (snapshot.trains || []).map((t, idx) => {
       const simFeat = simGeo.features?.[idx];
       const path = routeById.get(t.id) || [];
-      const coords = paused
-        ? t.coords
-        : simFeat?.geometry?.coordinates || t.coords || [-75.1815, 39.9557];
+      const prevCoords = t.coords || [-75.1815, 39.9557];
+      const coords = paused ? prevCoords : simFeat?.geometry?.coordinates || prevCoords;
 
-      let heading = t.heading;
+      let heading = typeof t.heading === 'number' ? t.heading : 0;
       if (!paused && path.length >= 2) {
-        const [lng, lat] = coords;
-        const [prevLng, prevLat] = t.coords || coords;
-        const dLng = lng - prevLng;
-        const dLat = lat - prevLat;
-        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7) {
+        const dLng = coords[0] - prevCoords[0];
+        const dLat = coords[1] - prevCoords[1];
+        if (Math.hypot(dLng, dLat) > 1e-6) {
           heading = (Math.atan2(dLng, dLat) * 180) / Math.PI;
         }
       }
@@ -101,13 +87,7 @@ export function interpolateTrains(snapshot, nowMs, speedMultiplier = 1, paused =
       };
     });
 
-    for (const f of features) {
-        const id = f.properties?.id || f.properties?.number;
-        if (id && Array.isArray(f.geometry?.coordinates)) {
-          prevCoordsById.set(id, f.geometry.coordinates);
-        }
-      }
-      return {
+    return {
       routes,
       trainsGeoJson: { type: 'FeatureCollection', features },
     };
@@ -119,37 +99,35 @@ export function interpolateTrains(snapshot, nowMs, speedMultiplier = 1, paused =
   const elapsedSec = Math.min(rawElapsed, MAX_EXTRAPOLATION_SEC);
 
   const features = (snapshot.trains || []).map((t) => {
-    const [lng, lat] = t.coords || [-75.1815, 39.9557];
-    const headingRad = typeof t.heading === 'number' ? (t.heading * Math.PI) / 180 : null;
+    const rawCoords = Array.isArray(t.coords) && t.coords.length === 2 ? t.coords : [-75.1815, 39.9557];
+    const [lng, lat] = rawCoords;
     const speed = Number(t.speedMph ?? 0);
+    const hasHeading = typeof t.heading === 'number' && Number.isFinite(t.heading);
     const shouldMove =
-      headingRad !== null &&
+      hasHeading &&
+      elapsedSec > 0 &&
       speed >= 5 &&
       !/predeparture/i.test(String(t.status || ''));
 
-    const degPerSec = (Math.min(speed, 150) / 3600) * 0.012 * elapsedSec;
-    const computed = computeBearingDeg(prevCoordsById.get(t.id), [lng, lat]);
-    const nextCoords = shouldMove
-      ? [lng + Math.sin(headingRad) * degPerSec, lat + Math.cos(headingRad) * degPerSec]
-      : [lng, lat];
+    let nextCoords = [lng, lat];
+    if (shouldMove) {
+      const headingRad = (t.heading * Math.PI) / 180;
+      const degPerSec = (Math.min(speed, 150) / 3600) * 0.012 * elapsedSec;
+      nextCoords = [lng + Math.sin(headingRad) * degPerSec, lat + Math.cos(headingRad) * degPerSec];
+    }
 
     return {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: nextCoords },
       properties: {
         ...t,
-        heading: computed ?? (typeof t.heading === "number" ? t.heading : 0),
+        coords: nextCoords,
+        heading: hasHeading ? t.heading : 0,
       },
     };
   });
 
-  for (const f of features) {
-        const id = f.properties?.id || f.properties?.number;
-        if (id && Array.isArray(f.geometry?.coordinates)) {
-          prevCoordsById.set(id, f.geometry.coordinates);
-        }
-      }
-      return {
+  return {
     routes,
     trainsGeoJson: { type: 'FeatureCollection', features },
   };
