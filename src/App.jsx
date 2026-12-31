@@ -893,7 +893,11 @@ export default function App() {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <strong>{selected.name || `Train #${selected.number}`}</strong>
-            <button onClick={() => setSelected(null)}>Close</button>
+            <button onClick={() => {
+              setSelected(null);
+              window.dispatchEvent(new CustomEvent("amtrakway:clear-follow"));
+              mapRef.current?.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+            }}>Close</button>
           </div>
           <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>
             Route: {selected.route || 'Northeast Corridor'}
@@ -904,6 +908,59 @@ export default function App() {
           <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
             Next stop: {selected.nextStop || 'En route'} {formatTime(selected.eta) ? `(${formatTime(selected.eta)})` : ''}
           </div>
+          
+          <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+            {[
+              ["ride", "Ride"],
+              ["top", "Top"],
+              ["side", "Side"],
+              ["orbit", "360°"],
+            ].map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setCameraView(mode);
+                  cameraViewRef.current = mode;
+                  const m = mapRef.current;
+                  if (!m) return;
+                  if (mode === "top") m.easeTo({ pitch: 0, bearing: 0, zoom: 13.5, duration: 500 });
+                  else if (mode === "side") m.easeTo({ pitch: 75, zoom: 13.8, duration: 500 });
+                  else if (mode === "ride") m.easeTo({ pitch: 60, zoom: 12.8, duration: 500 });
+                  else m.easeTo({ pitch: 62, zoom: 13.2, duration: 500 });
+                }}
+                style={{
+                  padding: "3px 8px",
+                  fontSize: 11,
+                  borderRadius: 6,
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  background: cameraView === mode ? "#38bdf8" : "rgba(255,255,255,0.08)",
+                  color: cameraView === mode ? "#090d16" : "#e2e8f0",
+                  fontWeight: cameraView === mode ? 700 : 500,
+                  cursor: "pointer",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {cameraView === "side" && (
+            <div style={{ marginTop: 8, padding: "6px 8px", borderRadius: 8, background: "rgba(15,23,42,0.85)", border: "1px solid rgba(255,255,255,0.12)" }}>
+              <svg viewBox="0 0 240 44" width="100%" height="40" aria-label="Side elevation consist">
+                <line x1="6" y1="39" x2="234" y2="39" stroke="#475569" strokeWidth="2"/>
+                <rect x="14" y="12" width="60" height="20" rx="4" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1.5"/>
+                <rect x="80" y="12" width="62" height="20" rx="4" fill="#e2e8f0" stroke="#0f172a" strokeWidth="1.5"/>
+                <path d="M148 12 H208 Q224 22 208 32 H148 Z" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.5"/>
+                <rect x="14" y="21" width="198" height="4" fill={selected.color || "#38bdf8"}/>
+                <circle cx="32" cy="36" r="4" fill="#1e293b"/>
+                <circle cx="60" cy="36" r="4" fill="#1e293b"/>
+                <circle cx="96" cy="36" r="4" fill="#1e293b"/>
+                <circle cx="126" cy="36" r="4" fill="#1e293b"/>
+                <circle cx="166" cy="36" r="4" fill="#1e293b"/>
+                <circle cx="198" cy="36" r="4" fill="#1e293b"/>
+              </svg>
+            </div>
+          )}
           {userLocation && Array.isArray(selected.coords) && (
             <div style={{ fontSize: 12, color: '#86efac', marginTop: 2 }}>
               Distance from you: {distanceMiles(userLocation, selected.coords).toFixed(1)} mi
