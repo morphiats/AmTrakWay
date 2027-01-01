@@ -151,6 +151,21 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [routeFilter, setRouteFilter] = useState('all');
+  const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setClockTick((n) => n + 1), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const getAutoTimeOfDay = () => {
+    const hr = new Date().getHours();
+    if (hr >= 6 && hr < 17) return 'day';
+    if ((hr >= 17 && hr < 19) || (hr >= 5 && hr < 6)) return 'sunset';
+    return 'night';
+  };
+
+  const activeTimeOfDay = getAutoTimeOfDay();
   const [pinnedKey, setPinnedKey] = useState(() => {
     try {
       return localStorage.getItem('amtrakway_pinned_train') || '';
@@ -310,6 +325,7 @@ export default function App() {
         />
       ) : (
         <Acela3DScene
+          timeOfDay={activeTimeOfDay}
           cameraView={cameraView}
           accentColor={selectedTrain.color}
           speedMph={sceneSpeed}

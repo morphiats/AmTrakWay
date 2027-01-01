@@ -268,13 +268,130 @@ function createTrainConsist(accentHex) {
   return train;
 }
 
+
+const SKY_THEMES = {
+  day: {
+    sky: 0x87ceeb,
+    fogDensity: 0.0042,
+    ambientSky: 0xffffff,
+    ambientGround: 0x64748b,
+    ambientIntensity: 1.35,
+    keyColor: 0xfffbeb,
+    keyIntensity: 2.6,
+    rimColor: 0x93c5fd,
+    rimIntensity: 0.85,
+    gridVisible: false,
+    winAccentOpacity: 0.04,
+    ground: 0x4b5563,
+    trackBed: 0x64748b,
+    buildingDark: 0x64748b,
+    buildingMid: 0x94a3b8,
+    buildingEmissiveScale: 0.04,
+  },
+  sunset: {
+    sky: 0x6b3a52,
+    fogDensity: 0.006,
+    ambientSky: 0xfdba74,
+    ambientGround: 0x312e81,
+    ambientIntensity: 1.1,
+    keyColor: 0xff9e5e,
+    keyIntensity: 2.4,
+    rimColor: 0xf472b6,
+    rimIntensity: 1.1,
+    gridVisible: false,
+    winAccentOpacity: 0.12,
+    ground: 0x27272a,
+    trackBed: 0x334155,
+    buildingDark: 0x334155,
+    buildingMid: 0x475569,
+    buildingEmissiveScale: 0.45,
+  },
+  night: {
+    sky: 0x050811,
+    fogDensity: 0.008,
+    ambientSky: 0x93c5fd,
+    ambientGround: 0x0b1120,
+    ambientIntensity: 0.85,
+    keyColor: 0xe0f2fe,
+    keyIntensity: 2.2,
+    rimColor: 0x38bdf8,
+    rimIntensity: 1.4,
+    gridVisible: true,
+    winAccentOpacity: 0.22,
+    ground: 0x070b14,
+    trackBed: 0x111827,
+    buildingDark: 0x0f172a,
+    buildingMid: 0x162033,
+    buildingEmissiveScale: 1.0,
+  },
+};
+
+function applySkyTheme(env, mode) {
+  if (!env || !env.scene) return;
+  const t = SKY_THEMES[mode] || SKY_THEMES.night;
+  const { scene, ambient, keyLight, rimLight, grid, winAccentMat } = env;
+
+  if (scene.background?.setHex) scene.background.setHex(t.sky);
+  if (scene.fog) {
+    scene.fog.color.setHex(t.sky);
+    scene.fog.density = t.fogDensity;
+  }
+  if (ambient) {
+    ambient.color.setHex(t.ambientSky);
+    ambient.groundColor.setHex(t.ambientGround);
+    ambient.intensity = t.ambientIntensity;
+  }
+  if (keyLight) {
+    keyLight.color.setHex(t.keyColor);
+    keyLight.intensity = t.keyIntensity;
+  }
+  if (rimLight) {
+    rimLight.color.setHex(t.rimColor);
+    rimLight.intensity = t.rimIntensity;
+  }
+  if (grid) grid.visible = t.gridVisible;
+  if (winAccentMat) winAccentMat.opacity = t.winAccentOpacity;
+
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat.color) continue;
+      if (mat.userData.nightColor === undefined) {
+        mat.userData.nightColor = mat.color.getHex();
+        mat.userData.nightEmissiveIntensity =
+          typeof mat.emissiveIntensity === 'number' ? mat.emissiveIntensity : 1;
+      }
+      const orig = mat.userData.nightColor;
+      if (orig === 0x070b14) mat.color.setHex(t.ground);
+      else if (orig === 0x111827) mat.color.setHex(t.trackBed);
+      else if (orig === 0x0f172a) {
+        mat.color.setHex(t.buildingDark);
+        if (mat.emissive) mat.emissiveIntensity = mat.userData.nightEmissiveIntensity * t.buildingEmissiveScale;
+      } else if (orig === 0x162033) {
+        mat.color.setHex(t.buildingMid);
+        if (mat.emissive) mat.emissiveIntensity = mat.userData.nightEmissiveIntensity * t.buildingEmissiveScale;
+      }
+    }
+  });
+}
+
 export default function Acela3DScene({
+  timeOfDay = 'night',
   cameraView = 'ride',
   accentColor = '#38bdf8',
   speedMph = 148,
   paused = false,
   stationName = 'Philadelphia 30th St',
 }) {
+  const envRef = useRef(null);
+  const timeOfDayRef = useRef(timeOfDay);
+
+  useEffect(() => {
+    timeOfDayRef.current = timeOfDay;
+    applySkyTheme(envRef.current, timeOfDay);
+  }, [timeOfDay]);
+
   const mountRef = useRef(null);
   const stateRef = useRef({ cameraView, speedMph, paused, stationName, accentColor });
   const trainGroupRef = useRef(null);
@@ -453,6 +570,8 @@ export default function Acela3DScene({
       emissiveIntensity: 0.85,
     });
     const winAccentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 });
+    envRef.current = { scene, ambient, keyLight, rimLight, grid, winAccentMat };
+    setTimeout(() => applySkyTheme(envRef.current, timeOfDayRef.current), 0);
 
     let seed = 42;
     const rand = () => {
