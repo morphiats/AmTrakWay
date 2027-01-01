@@ -7,6 +7,13 @@ export function getTrainKey(train) {
   return match ? match[1] : String(train.id || '');
 }
 
+function formatShortEta(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return ` (ETA ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`;
+}
+
 export default function CommuterBar({
   train,
   trains = [],
@@ -19,14 +26,29 @@ export default function CommuterBar({
 
   if (!train) return null;
 
+  const key = getTrainKey(train);
+  const shareUrl = `${window.location.origin}/?train=${encodeURIComponent(key)}`;
+
+  const buildStatusMessage = () => {
+    const speed = train.speedMph ? `${train.speedMph} mph` : 'Live';
+    const status = train.status || 'Active';
+    const nextStop = train.nextStop || 'En route';
+    const eta = formatShortEta(train.nextStopEta);
+    return `Tracking ${train.name} (${speed}, ${status}). Next stop: ${nextStop}${eta}. Watch live: ${shareUrl}`;
+  };
+
+  const handleText = () => {
+    const body = encodeURIComponent(buildStatusMessage());
+    // sms:?&body= works across iOS Messages, macOS Messages, and Android SMS
+    window.location.href = `sms:?&body=${body}`;
+  };
+
   const handleShare = async () => {
-    const key = getTrainKey(train);
-    const url = `${window.location.origin}/?train=${encodeURIComponent(key)}`;
-    const text = `Track ${train.name} live (${train.speedMph || 0} mph, next: ${train.nextStop || 'En route'})`;
+    const text = buildStatusMessage();
 
     if (navigator.share) {
       try {
-        await navigator.share({ title: `${train.name} · AmtrakWay`, text, url });
+        await navigator.share({ title: `${train.name} · AmtrakWay`, text, url: shareUrl });
         return;
       } catch {
         // User cancelled or share failed; fall back to clipboard
@@ -34,11 +56,11 @@ export default function CommuterBar({
     }
 
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt('Copy live train link:', url);
+      window.prompt('Copy live train link:', shareUrl);
     }
   };
 
@@ -109,6 +131,29 @@ export default function CommuterBar({
         >
           <span>{isPinned ? '★' : '☆'}</span>
           <span>{isPinned ? 'Pinned' : 'Pin'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleText}
+          title="Text live train status to family & friends"
+          style={{
+            border: 'none',
+            cursor: 'pointer',
+            padding: '7px 12px',
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 600,
+            color: '#e2e8f0',
+            background: 'rgba(56, 189, 248, 0.18)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span>💬</span>
+          <span>Text</span>
         </button>
 
         <button
