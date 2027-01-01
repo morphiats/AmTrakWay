@@ -20,6 +20,7 @@ const FEATURED_FLEET = [
     status: 'On Time',
     nextStop: 'Philadelphia 30th St',
     stops: CORRIDOR_STOPS,
+    liveProgress: null,
     isLive: false,
   },
   {
@@ -32,6 +33,7 @@ const FEATURED_FLEET = [
     status: 'On Time',
     nextStop: 'Baltimore Penn',
     stops: CORRIDOR_STOPS,
+    liveProgress: null,
     isLive: false,
   },
   {
@@ -44,6 +46,7 @@ const FEATURED_FLEET = [
     status: 'On Time',
     nextStop: 'Washington Union',
     stops: CORRIDOR_STOPS,
+    liveProgress: null,
     isLive: false,
   },
 ];
@@ -72,83 +75,55 @@ function getRouteColor(routeName = '') {
   return '#60a5fa';
 }
 
-function makeCode(code, name, fallback) {
-  if (code && String(code).trim()) return String(code).trim().slice(0, 4).toUpperCase();
-  if (name && String(name).trim()) return String(name).trim().slice(0, 3).toUpperCase();
-  return fallback;
+function sampleStops(stops) {
+  if (!Array.isArray(stops) || stops.length < 2) return CORRIDOR_STOPS;
+  const picks =
+    stops.length <= 5
+      ? stops
+      : [
+          stops[0],
+          stops[Math.floor(stops.length * 0.25)],
+          stops[Math.floor(stops.length * 0.5)],
+          stops[Math.floor(stops.length * 0.75)],
+          stops[stops.length - 1],
+        ];
+  return picks.map((s, i) => ({
+    code: (s.code || s.name || `S${i + 1}`).slice(0, 4).toUpperCase(),
+    name: s.name || s.code || `Stop ${i + 1}`,
+  }));
 }
 
-function extractLiveStops(item, nextStopName) {
-  // If amtraker-v3 includes a stations array, sample up to 5 key stops along the route
-  if (Array.isArray(item.stations) && item.stations.length >= 2) {
-    const list = item.stations;
-    const picks =
-      list.length <= 5
-        ? list
-        : [
-            list[0],
-            list[Math.floor(list.length * 0.25)],
-            list[Math.floor(list.length * 0.5)],
-            list[Math.floor(list.length * 0.75)],
-            list[list.length - 1],
-          ];
-    return picks.map((s, i) => ({
-      code: makeCode(s.code || s.stationCode, s.name || s.stationName, `S${i + 1}`),
-      name: s.name || s.stationName || s.code || `Stop ${i + 1}`,
-    }));
-  }
-
-  // Otherwise build a clean Origin -> Next Stop -> Destination strip
-  const origName = item.origName || item.origin || 'Origin';
-  const destName = item.destName || item.destination || 'Destination';
-  const origCode = makeCode(item.origCode, origName, 'ORG');
-  const destCode = makeCode(item.destCode, destName, 'DST');
-  const midCode = makeCode(item.eventCode, nextStopName, 'NXT');
-
-  const stops = [{ code: origCode, name: origName }];
-  if (midCode !== origCode && midCode !== destCode) {
-    stops.push({ code: midCode, name: nextStopName });
-  }
-  if (destCode !== origCode) {
-    stops.push({ code: destCode, name: destName });
-  }
-  return stops.length >= 2 ? stops : CORRIDOR_STOPS;
+function computeLiveProgress(stops) {
+  if (!Array.isArray(stops) || stops.length < 2) return 0.5;
+  const departedCount = stops.filter((s) => /departed/i.test(s.status || '')).length;
+  return Math.max(0.05, Math.min(0.98, departedCount / (stops.length - 1)));
 }
 
 function normalizeLiveTrains(data) {
-  const rawList = Array.isArray(data)
-    ? data
-    : Array.isArray(data?.trains)
-    ? data.trains
-    : Array.isArray(data?.features)
-    ? data.features.map((f) => ({ ...(f.properties || {}), id: f.id || f.properties?.id }))
-    : [];
+  const rawList = Array.isArray(data?.trains) ? data.trains : [];
 
   return rawList
-    .map((item, idx) => {
-      const num = String(item.trainNum || item.trainNumber || item.number || item.id || idx);
-      const route = item.routeName || item.route || item.service || 'Amtrak Service';
-      const rawSpeed = Number(item.velocity ?? item.speed ?? item.speedMph ?? 0);
-      const speedMph = Number.isFinite(rawSpeed) && rawSpeed > 0 ? Math.round(rawSpeed) : 0;
-      const orig = item.origName || item.origin || '';
-      const dest = item.destName || item.destination || '';
-      const routeLine = orig && dest ? `${route} · ${orig} → ${dest}` : route;
-      const nextStop = item.eventName || item.nextStop || dest || 'In Transit';
-      const status =
-        item.statusMsg ||
-        item.trainTimely ||
-        (item.delayMin > 0 ? `+${item.delayMin} min` : 'On Time');
+    .map((item) => {
+      const route = item.route || 'Amtrak';
+      const stops = Array.isArray(item.stops) ? item.stops : [];
+      const orig = stops[0]?.name || '';
+      const dest = stops[stops.length - 1]?.name || '';
+      const routeLine = orig && dest && orig !== dest ? `${route} · ${orig} → ${dest}` : route;
+      const speedMph = Number.isFinite(item.speedMph) && item.speedMph > 0 ? item.speedMph : 0;
+      const delayMin = Number.isFinite(item.delayMin) ? item.delayMin : 0;
+      const status = delayMin > 0 ? `+${delayMin} min` : 'On Time';
 
       return {
-        id: `live-${num}-${idx}`,
-        number: num,
-        name: `${route} ${num}`.trim(),
+        id: `live-${item.id || item.number}`,
+        number: String(item.number || item.id || ''),
+        name: item.name || `${route} #${item.number || ''}`.trim(),
         service: routeLine,
         color: getRouteColor(route),
         speedMph,
         status,
-        nextStop,
-        stops: extractLiveStops(item, nextStop),
+        nextStop: item.nextStop || dest || 'En route',
+        stops: sampleStops(stops),
+        liveProgress: computeLiveProgress(stops),
         isLive: true,
       };
     })
@@ -156,11 +131,12 @@ function normalizeLiveTrains(data) {
 }
 
 export default function App() {
-  const [selectedTrain, setSelectedTrain] = useState(FEATURED_FLEET[0]);
+  const [selectedId, setSelectedId] = useState(FEATURED_FLEET[0].id);
   const [cameraView, setCameraView] = useState('ride');
   const [paused, setPaused] = useState(false);
-  const [progress, setProgress] = useState(0.34);
+  const [simProgress, setSimProgress] = useState(0.34);
   const [liveTrains, setLiveTrains] = useState([]);
+  const [feedMeta, setFeedMeta] = useState({ source: 'amtraker-v3', updatedAt: null });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [isMobile, setIsMobile] = useState(() =>
@@ -179,9 +155,15 @@ export default function App() {
       fetch('/api/trains')
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (!active || !data) return;
+          if (!active || !data?.ok) return;
           const normalized = normalizeLiveTrains(data);
-          if (normalized.length) setLiveTrains(normalized);
+          if (normalized.length) {
+            setLiveTrains(normalized);
+            setFeedMeta({
+              source: data.source || 'amtraker-v3',
+              updatedAt: data.updatedAt || Date.now(),
+            });
+          }
         })
         .catch(() => {});
     };
@@ -193,17 +175,27 @@ export default function App() {
     };
   }, []);
 
+  // Resolve selected train from either featured fleet or auto-synced live trains
+  const selectedTrain = useMemo(() => {
+    return (
+      FEATURED_FLEET.find((t) => t.id === selectedId) ||
+      liveTrains.find((t) => t.id === selectedId) ||
+      FEATURED_FLEET[0]
+    );
+  }, [selectedId, liveTrains]);
+
+  // Only advance simulated progress bar for featured demo trains
   useEffect(() => {
-    if (paused) return;
+    if (paused || selectedTrain.isLive) return;
     const timer = setInterval(() => {
-      setProgress((p) => (p >= 0.98 ? 0.08 : p + 0.0018));
+      setSimProgress((p) => (p >= 0.98 ? 0.08 : p + 0.0018));
     }, 100);
     return () => clearInterval(timer);
-  }, [paused]);
+  }, [paused, selectedTrain.isLive]);
 
   const filteredLiveTrains = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return liveTrains.slice(0, 60);
+    if (!q) return liveTrains.slice(0, 80);
     return liveTrains
       .filter(
         (t) =>
@@ -211,13 +203,17 @@ export default function App() {
           t.service.toLowerCase().includes(q) ||
           t.nextStop.toLowerCase().includes(q)
       )
-      .slice(0, 60);
+      .slice(0, 80);
   }, [liveTrains, search]);
 
   const activeStops =
     selectedTrain.stops && selectedTrain.stops.length >= 2
       ? selectedTrain.stops
       : CORRIDOR_STOPS;
+
+  const progress = selectedTrain.isLive
+    ? selectedTrain.liveProgress ?? 0.5
+    : simProgress;
 
   const currentStopIdx = Math.min(
     activeStops.length - 1,
@@ -249,7 +245,7 @@ export default function App() {
         stationName={displayNextStop}
       />
 
-      {/* Minimal Top Bar (responsive on mobile) */}
+      {/* Minimal Top Bar */}
       <header
         style={{
           position: 'fixed',
@@ -307,7 +303,7 @@ export default function App() {
                 boxShadow: '0 0 10px #34d399',
               }}
             />
-            {liveTrains.length ? `${liveTrains.length} Live Trains` : 'NEC 3D Telemetry'}
+            {liveTrains.length ? `${liveTrains.length} Live Trains` : 'Connecting feed…'}
             <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 2 }}>
               {drawerOpen ? '▲' : '▼'}
             </span>
@@ -333,7 +329,7 @@ export default function App() {
               <button
                 key={train.id}
                 type="button"
-                onClick={() => setSelectedTrain(train)}
+                onClick={() => setSelectedId(train.id)}
                 style={{
                   border: 'none',
                   cursor: 'pointer',
@@ -376,7 +372,7 @@ export default function App() {
             top: isMobile ? 106 : 76,
             left: isMobile ? 12 : 20,
             right: isMobile ? 12 : 'auto',
-            width: isMobile ? 'auto' : 340,
+            width: isMobile ? 'auto' : 344,
             maxHeight: isMobile ? '52vh' : 'calc(100vh - 280px)',
             borderRadius: 22,
             display: 'flex',
@@ -403,6 +399,25 @@ export default function App() {
                 outline: 'none',
               }}
             />
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                marginTop: 8,
+                fontSize: 11,
+                color: '#64748b',
+              }}
+            >
+              <span>Feed: {feedMeta.source}</span>
+              <span>
+                {feedMeta.updatedAt
+                  ? `Synced ${new Date(feedMeta.updatedAt).toLocaleTimeString([], {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}`
+                  : 'Syncing…'}
+              </span>
+            </div>
           </div>
 
           <div style={{ overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -418,7 +433,7 @@ export default function App() {
                     key={train.id}
                     type="button"
                     onClick={() => {
-                      setSelectedTrain(train);
+                      setSelectedId(train.id);
                       setDrawerOpen(false);
                     }}
                     style={{
@@ -487,7 +502,7 @@ export default function App() {
         </aside>
       )}
 
-      {/* Left Journey Card (stacks cleanly above camera dock on mobile) */}
+      {/* Left Journey Card */}
       <aside
         style={{
           ...glass,
@@ -495,7 +510,7 @@ export default function App() {
           left: isMobile ? 12 : 20,
           right: isMobile ? 12 : 'auto',
           bottom: isMobile ? 76 : 24,
-          width: isMobile ? 'auto' : 318,
+          width: isMobile ? 'auto' : 322,
           padding: isMobile ? 16 : 20,
           borderRadius: 22,
           zIndex: 10,
@@ -516,7 +531,7 @@ export default function App() {
                 textOverflow: 'ellipsis',
               }}
             >
-              {selectedTrain.isLive ? 'Live Telemetry · ' : ''}
+              {selectedTrain.isLive ? 'Live GPS · ' : ''}
               {selectedTrain.service}
             </div>
             <h1
@@ -579,7 +594,7 @@ export default function App() {
                 borderRadius: 999,
                 background: selectedTrain.color,
                 boxShadow: `0 0 12px ${selectedTrain.color}`,
-                transition: 'width 120ms linear',
+                transition: 'width 180ms ease',
               }}
             />
           </div>
