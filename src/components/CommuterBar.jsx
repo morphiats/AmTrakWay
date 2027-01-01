@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import StationBoard from './StationBoard';
+import TrainRoom from './TrainRoom';
 
 export function getTrainKey(train) {
   if (!train) return '';
@@ -22,7 +23,7 @@ export default function CommuterBar({
   onSelectTrain,
 }) {
   const [copied, setCopied] = useState(false);
-  const [boardOpen, setBoardOpen] = useState(false);
+  const [activePanel, setActivePanel] = useState(null); // 'stations' | 'room' | null
 
   if (!train) return null;
 
@@ -39,7 +40,6 @@ export default function CommuterBar({
 
   const handleText = () => {
     const body = encodeURIComponent(buildStatusMessage());
-    // sms:?&body= works across iOS Messages, macOS Messages, and Android SMS
     window.location.href = `sms:?&body=${body}`;
   };
 
@@ -64,13 +64,25 @@ export default function CommuterBar({
     }
   };
 
+  const togglePanel = (panel) => {
+    setActivePanel((curr) => (curr === panel ? null : panel));
+  };
+
   return (
     <>
-      {boardOpen && (
+      {activePanel === 'stations' && (
         <StationBoard
           trains={trains}
           onSelectTrain={onSelectTrain}
-          onClose={() => setBoardOpen(false)}
+          onClose={() => setActivePanel(null)}
+        />
+      )}
+
+      {activePanel === 'room' && (
+        <TrainRoom
+          train={train}
+          trainKey={key}
+          onClose={() => setActivePanel(null)}
         />
       )}
 
@@ -93,8 +105,8 @@ export default function CommuterBar({
       >
         <button
           type="button"
-          onClick={() => setBoardOpen((v) => !v)}
-          title="Live Station Board"
+          onClick={() => togglePanel('room')}
+          title="Live Rider Updates, Delays & Emergencies"
           style={{
             border: 'none',
             cursor: 'pointer',
@@ -102,8 +114,27 @@ export default function CommuterBar({
             borderRadius: 999,
             fontSize: 12,
             fontWeight: 600,
-            color: boardOpen ? '#050811' : '#e2e8f0',
-            background: boardOpen ? '#f8fafc' : 'rgba(255, 255, 255, 0.08)',
+            color: activePanel === 'room' ? '#050811' : '#e2e8f0',
+            background: activePanel === 'room' ? '#38bdf8' : 'rgba(56, 189, 248, 0.18)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          Live Feed
+        </button>
+
+        <button
+          type="button"
+          onClick={() => togglePanel('stations')}
+          title="Live Station & Route Search"
+          style={{
+            border: 'none',
+            cursor: 'pointer',
+            padding: '7px 12px',
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 600,
+            color: activePanel === 'stations' ? '#050811' : '#e2e8f0',
+            background: activePanel === 'stations' ? '#f8fafc' : 'rgba(255, 255, 255, 0.08)',
             whiteSpace: 'nowrap',
           }}
         >
@@ -145,7 +176,7 @@ export default function CommuterBar({
             fontSize: 12,
             fontWeight: 600,
             color: '#e2e8f0',
-            background: 'rgba(56, 189, 248, 0.18)',
+            background: 'rgba(255, 255, 255, 0.08)',
             display: 'flex',
             alignItems: 'center',
             gap: 5,
