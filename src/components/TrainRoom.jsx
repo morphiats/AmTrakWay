@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const QUICK_PINGS = [
   { id: 'seats', label: 'Seats Open', icon: '🟢', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)' },
@@ -14,6 +14,19 @@ function getTodayKey(trainKey) {
   return `amtrakway_room_${day}_${trainKey}`;
 }
 
+function getClientId() {
+  let id = localStorage.getItem('amtrakway_client_id');
+  if (!id) {
+    id = `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      localStorage.setItem('amtrakway_client_id', id);
+    } catch {
+      // Ignore
+    }
+  }
+  return id;
+}
+
 function timeAgo(ts) {
   const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (sec < 60) return 'just now';
@@ -24,12 +37,32 @@ function timeAgo(ts) {
 }
 
 export default function TrainRoom({ train, trainKey, onClose }) {
-  const storageKey = useMemo(() => getTodayKey(trainKey || 'default'), [trainKey]);
+  const roomKey = trainKey || 'default';
+  const storageKey = useMemo(() => getTodayKey(roomKey), [roomKey]);
+  const clientId = useMemo(() => getClientId(), []);
+
   const [reports, setReports] = useState([]);
+  const [liveRiders, setLiveRiders] = useState(0);
+  const [syncMode, setSyncMode] = useState('local');
   const [checkedIn, setCheckedIn] = useState(false);
   const [handle, setHandle] = useState(() => localStorage.getItem('amtrakway_handle') || '');
   const [note, setNote] = useState('');
   const [selectedTag, setSelectedTag] = useState('delay');
+
+  const fetchRoom = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/room?train=${encodeURIComponent(roomKey)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.mode === 'live') {
+        setSyncMode('live');
+        setReports(Array.isArray(data.reports) ? data.reports : []);
+        setLiveRiders(Number(data.riders) || 0);
+      }
+    } catch {
+      // Keep local fallback
+    }
+  }, [roomKey]);
 
   useEffect(() => {
     try {
@@ -39,22 +72,46 @@ export default function TrainRoom({ train, trainKey, onClose }) {
       setReports([]);
     }
     setCheckedIn(localStorage.getItem(`${storageKey}_checkin`) === '1');
-  }, [storageKey]);
 
-  const persistReports = (next) => {
-    setReports(next);
+    fetchRoom();
+    const timer = setInterval(fetchRoom, 5000);
+    return () => clearInterval(timer);
+  }, [storageKey, fetchRoom]);
+
+  const persistLocal = (next) => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next.slice(0, 50)));
     } catch {
-      // Ignore storage quota errors
+      // Ignore
     }
   };
 
-  const toggleCheckIn = () => {
+  const toggleCheckIn = async () => {
     const next = !checkedIn;
     setCheckedIn(next);
     try {
       localStorage.setItem(`${storageKey}_checkin`, next ? '1' : '0');
+    } catch {
+      // Ignore
+    }
+
+    try {
+      const res = await fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          train: roomKey,
+          action: next ? 'checkin' : 'checkout',
+          clientId,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.mode === 'live') {
+          setSyncMode('live');
+          setLiveRiders(Number(data.riders) || 0);
+        }
+      }
     } catch {
       // Ignore
     }
@@ -69,7 +126,7 @@ export default function TrainRoom({ train, trainKey, onClose }) {
     }
   };
 
-  const pushReport = (ping, customText = '') => {
+  const pushReport = async (ping, customText = '') => {
     const entry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type: ping.id,
@@ -80,7 +137,31 @@ export default function TrainRoom({ train, trainKey, onClose }) {
       text: customText.trim(),
       ts: Date.now(),
     };
-    persistReports([entry, ...reports]);
+
+    const next = [entry, ...reports];
+    setReports(next);
+    persistLocal(next);
+
+    try {
+      const res = await fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          train: roomKey,
+          action: 'post',
+          entry,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.mode === 'live') {
+          setSyncMode('live');
+          fetchRoom();
+        }
+      }
+    } catch {
+      // Already saved locally
+    }
   };
 
   const handleSubmit = (e) => {
@@ -91,7 +172,10 @@ export default function TrainRoom({ train, trainKey, onClose }) {
     setNote('');
   };
 
-  const riderCount = (checkedIn ? 1 : 0) + new Set(reports.map((r) => r.author)).size;
+  const riderCount =
+    syncMode === 'live'
+      ? Math.max(liveRiders, checkedIn ? 1 : 0)
+      : (checkedIn ? 1 : 0) + new Set(reports.map((r) => r.author)).size;
 
   return (
     <div
@@ -116,7 +200,6 @@ export default function TrainRoom({ train, trainKey, onClose }) {
         overflow: 'hidden',
       }}
     >
-      {/* Header */}
       <div
         style={{
           padding: '12px 14px 10px',
@@ -128,11 +211,26 @@ export default function TrainRoom({ train, trainKey, onClose }) {
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {train?.name || 'Train Room'} · Live Feed
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {train?.name || 'Train Room'}
+              </span>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: '2px 6px',
+                  borderRadius: 999,
+                  background: syncMode === 'live' ? 'rgba(52, 211, 153, 0.18)' : 'rgba(148, 163, 184, 0.18)',
+                  color: syncMode === 'live' ? '#34d399' : '#94a3b8',
+                  flexShrink: 0,
+                }}
+              >
+                {syncMode === 'live' ? '● LIVE' : 'LOCAL'}
+              </span>
             </div>
             <div style={{ fontSize: 11, color: '#94a3b8' }}>
-              {riderCount > 0 ? `${riderCount} rider${riderCount === 1 ? '' : 's'} active` : 'Be the first rider to report'}
+              {riderCount > 0 ? `${riderCount} rider${riderCount === 1 ? '' : 's'} on board` : 'Be the first rider to report'}
             </div>
           </div>
 
@@ -172,7 +270,6 @@ export default function TrainRoom({ train, trainKey, onClose }) {
           </div>
         </div>
 
-        {/* Check-in + Handle */}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <button
             type="button"
@@ -212,7 +309,6 @@ export default function TrainRoom({ train, trainKey, onClose }) {
           />
         </div>
 
-        {/* One-tap Waze-style pings */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
           {QUICK_PINGS.map((ping) => (
             <button
@@ -244,7 +340,6 @@ export default function TrainRoom({ train, trainKey, onClose }) {
         </div>
       </div>
 
-      {/* Live Feed */}
       <div
         style={{
           flex: 1,
@@ -293,7 +388,6 @@ export default function TrainRoom({ train, trainKey, onClose }) {
         )}
       </div>
 
-      {/* Custom update composer */}
       <form
         onSubmit={handleSubmit}
         style={{
