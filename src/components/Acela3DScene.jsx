@@ -35,6 +35,54 @@ function createSignTexture(stationName, accentHex) {
   return tex;
 }
 
+function createBuildingWindowTexture(seedOffset = 0) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let s = 1337 + seedOffset * 97;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+
+  const cols = 8;
+  const rows = 28;
+  const padX = 10;
+  const padY = 8;
+  const cellW = (canvas.width - padX * 2) / cols;
+  const cellH = (canvas.height - padY * 2) / rows;
+
+  for (let r = 1; r < rows - 1; r++) {
+    const floorLitChance = rnd() > 0.25 ? 0.36 : 0.1;
+    for (let c = 0; c < cols; c++) {
+      if (rnd() < floorLitChance) {
+        const warm = rnd() > 0.68;
+        const alpha = 0.22 + rnd() * 0.55;
+        ctx.fillStyle = warm
+          ? `rgba(253, 224, 155, ${alpha.toFixed(2)})`
+          : `rgba(147, 197, 253, ${alpha.toFixed(2)})`;
+        ctx.fillRect(
+          padX + c * cellW + 4,
+          padY + r * cellH + 4,
+          cellW - 8,
+          cellH - 8
+        );
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function createStationPlatform(stationName, accentHex) {
   const station = new THREE.Group();
   const accentColor = new THREE.Color(accentHex);
@@ -372,8 +420,24 @@ export default function Acela3DScene({
 
     // 3D Dark City Skyline (set back cleanly so buildings never clip the Ride camera)
     const buildings = [];
-    const bldgMatA = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.25 });
-    const bldgMatB = new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.6, metalness: 0.3 });
+    const winTexA = createBuildingWindowTexture(1);
+    const winTexB = createBuildingWindowTexture(2);
+    const bldgMatA = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.65,
+      metalness: 0.25,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: winTexA,
+      emissiveIntensity: 0.9,
+    });
+    const bldgMatB = new THREE.MeshStandardMaterial({
+      color: 0x162033,
+      roughness: 0.6,
+      metalness: 0.3,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: winTexB,
+      emissiveIntensity: 0.85,
+    });
     const winAccentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 });
 
     let seed = 42;
@@ -412,6 +476,28 @@ export default function Acela3DScene({
     const train = createTrainConsist(accentColor);
     scene.add(train);
     trainGroupRef.current = train;
+
+    // High-speed passing light streaks along the corridor
+    const streaks = [];
+    const streakGeo = new THREE.BoxGeometry(0.05, 0.05, 11);
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.26,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const m = new THREE.Mesh(streakGeo, streakMat);
+      m.position.set(
+        side * (3.6 + rand() * 10.5),
+        0.7 + rand() * 5.2,
+        -HALF + rand() * SPAN
+      );
+      scene.add(m);
+      streaks.push(m);
+    }
 
     let isDragging = false;
     let prevX = 0;
@@ -476,6 +562,10 @@ export default function Acela3DScene({
             stationGroupRef.current.position.z = -240;
           }
         }
+        for (const s of streaks) {
+          s.position.z += dz * 1.65;
+          if (s.position.z > HALF) s.position.z -= SPAN;
+        }
       }
 
       if (trainGroupRef.current && !isPaused) {
@@ -524,6 +614,8 @@ export default function Acela3DScene({
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      winTexA.dispose();
+      winTexB.dispose();
       if (stationGroupRef.current?.userData?.signTex) {
         stationGroupRef.current.userData.signTex.dispose();
       }
