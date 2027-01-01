@@ -1,0 +1,150 @@
+import { useEffect, useRef } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+function toGeoJSON(trains, selectedId) {
+  return {
+    type: 'FeatureCollection',
+    features: trains
+      .filter((t) => Array.isArray(t.coords) && t.coords.length === 2)
+      .map((t) => ({
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: t.coords,
+        },
+        properties: {
+          id: t.id,
+          name: t.name,
+          service: t.service,
+          color: t.color || '#38bdf8',
+          speedMph: t.speedMph || 0,
+          nextStop: t.nextStop || '',
+          selected: t.id === selectedId ? 1 : 0,
+        },
+      })),
+  };
+}
+
+export default function LiveRailMap({
+  trains = [],
+  selectedTrain,
+  onSelectTrain,
+  onRideIn3D,
+}) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const readyRef = useRef(false);
+  const latestPropsRef = useRef({ trains, selectedTrain, onSelectTrain, onRideIn3D });
+
+  useEffect(() => {
+    latestPropsRef.current = { trains, selectedTrain, onSelectTrain, onRideIn3D };
+  }, [trains, selectedTrain, onSelectTrain, onRideIn3D]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const initialCenter = selectedTrain?.coords || [-75.1652, 39.9526];
+    const map = new maplibregl.Map({
+      container,
+      style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+      center: initialCenter,
+      zoom: selectedTrain?.coords ? 6.2 : 4.2,
+      attributionControl: false,
+    });
+    mapRef.current = map;
+
+    map.on('load', () => {
+      readyRef.current = true;
+      const { trains: curTrains, selectedTrain: curSel } = latestPropsRef.current;
+
+      map.addSource('amtrak-trains', {
+        type: 'geojson',
+        data: toGeoJSON(curTrains, curSel?.id),
+      });
+
+      // Soft outer glow
+      map.addLayer({
+        id: 'trains-glow',
+        type: 'circle',
+        source: 'amtrak-trains',
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 18, 9],
+          'circle-color': ['get', 'color'],
+          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.35, 0.18],
+          'circle-blur': 0.7,
+        },
+      });
+
+      // Crisp train dot
+      map.addLayer({
+        id: 'trains-dot',
+        type: 'circle',
+        source: 'amtrak-trains',
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 7, 4.5],
+          'circle-color': ['get', 'color'],
+          'circle-stroke-width': ['case', ['==', ['get', 'selected'], 1], 2.5, 1.2],
+          'circle-stroke-color': '#f8fafc',
+        },
+      });
+
+      map.on('mouseenter', 'trains-dot', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'trains-dot', () => {
+        map.getCanvas().style.cursor = '';
+      });
+
+      map.on('click', 'trains-dot', (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        const { id } = feat.properties;
+        latestPropsRef.current.onSelectTrain?.(id);
+      });
+
+      map.on('dblclick', 'trains-dot', (e) => {
+        e.preventDefault();
+        const feat = e.features?.[0];
+        if (!feat) return;
+        latestPropsRef.current.onSelectTrain?.(feat.properties.id);
+        latestPropsRef.current.onRideIn3D?.();
+      });
+    });
+
+    return () => {
+      readyRef.current = false;
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Sync live trains GeoJSON whenever the feed or selection updates
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const src = map.getSource('amtrak-trains');
+    if (src) {
+      src.setData(toGeoJSON(trains, selectedTrain?.id));
+    }
+  }, [trains, selectedTrain?.id]);
+
+  // Smoothly fly to newly selected train
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selectedTrain?.coords) return;
+    map.flyTo({
+      center: selectedTrain.coords,
+      zoom: Math.max(map.getZoom(), 6.4),
+      duration: 900,
+      essential: true,
+    });
+  }, [selectedTrain?.id]);
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: '#050811' }}>
+      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+    </div>
+  );
+}

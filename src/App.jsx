@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Acela3DScene from './components/Acela3DScene';
+import LiveRailMap from './components/LiveRailMap';
 
 const CORRIDOR_STOPS = [
   { code: 'NYP', name: 'New York Penn' },
@@ -19,6 +20,7 @@ const FEATURED_FLEET = [
     speedMph: 148,
     status: 'On Time',
     nextStop: 'Philadelphia 30th St',
+    coords: [-75.182, 39.9557],
     stops: CORRIDOR_STOPS,
     liveProgress: null,
     isLive: false,
@@ -32,6 +34,7 @@ const FEATURED_FLEET = [
     speedMph: 118,
     status: 'On Time',
     nextStop: 'Baltimore Penn',
+    coords: [-76.6157, 39.3074],
     stops: CORRIDOR_STOPS,
     liveProgress: null,
     isLive: false,
@@ -45,6 +48,7 @@ const FEATURED_FLEET = [
     speedMph: 110,
     status: 'On Time',
     nextStop: 'Washington Union',
+    coords: [-77.0064, 38.8971],
     stops: CORRIDOR_STOPS,
     liveProgress: null,
     isLive: false,
@@ -56,6 +60,7 @@ const VIEWS = [
   { id: 'top', label: 'Top' },
   { id: 'side', label: 'Side' },
   { id: 'orbit', label: '360°' },
+  { id: 'map', label: 'Map' },
 ];
 
 const glass = {
@@ -122,6 +127,7 @@ function normalizeLiveTrains(data) {
         speedMph,
         status,
         nextStop: item.nextStop || dest || 'En route',
+        coords: Array.isArray(item.coords) && item.coords.length === 2 ? item.coords : null,
         stops: sampleStops(stops),
         liveProgress: computeLiveProgress(stops),
         isLive: true,
@@ -243,13 +249,22 @@ export default function App() {
         overflow: 'hidden',
       }}
     >
-      <Acela3DScene
-        cameraView={cameraView}
-        accentColor={selectedTrain.color}
-        speedMph={sceneSpeed}
-        paused={paused}
-        stationName={displayNextStop}
-      />
+      {cameraView === 'map' ? (
+        <LiveRailMap
+          trains={liveTrains}
+          selectedTrain={selectedTrain}
+          onSelectTrain={(id) => setSelectedId(id)}
+          onRideIn3D={() => setCameraView('ride')}
+        />
+      ) : (
+        <Acela3DScene
+          cameraView={cameraView}
+          accentColor={selectedTrain.color}
+          speedMph={sceneSpeed}
+          paused={paused}
+          stationName={displayNextStop}
+        />
+      )}
 
       {/* Minimal Top Bar */}
       <header
