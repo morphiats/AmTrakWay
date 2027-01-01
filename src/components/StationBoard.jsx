@@ -1,14 +1,79 @@
 import { useMemo, useState } from 'react';
 
+const STATION_ALIASES = {
+  nyp: ['nyp', 'nyc', 'new york', 'penn'],
+  nyc: ['nyp', 'nyc', 'new york', 'penn'],
+  phl: ['phl', 'philly', 'philadelphia', '30th'],
+  philly: ['phl', 'philly', 'philadelphia', '30th'],
+  was: ['was', 'dc', 'washington', 'union'],
+  dc: ['was', 'dc', 'washington', 'union'],
+  bos: ['bos', 'boston', 'south station'],
+  nwk: ['nwk', 'newark'],
+  bal: ['bal', 'baltimore'],
+  bwi: ['bwi', 'baltimore airport'],
+  wil: ['wil', 'wilmington'],
+  tre: ['tre', 'trenton'],
+  nhv: ['nhv', 'new haven'],
+  pvd: ['pvd', 'providence'],
+  chi: ['chi', 'chicago'],
+};
+
 const QUICK_STATIONS = [
-  { code: 'NYP', label: 'New York Penn', match: ['nyp', 'new york', 'penn'] },
-  { code: 'PHL', label: 'Philadelphia 30th St', match: ['phl', 'philadelphia', '30th'] },
-  { code: 'WAS', label: 'Washington Union', match: ['was', 'washington', 'union'] },
-  { code: 'BOS', label: 'Boston South', match: ['bos', 'boston'] },
-  { code: 'NWK', label: 'Newark Penn', match: ['nwk', 'newark'] },
-  { code: 'BAL', label: 'Baltimore Penn', match: ['bal', 'baltimore'] },
-  { code: 'CHI', label: 'Chicago Union', match: ['chi', 'chicago'] },
+  { code: 'NYP', label: 'New York Penn', match: STATION_ALIASES.nyp },
+  { code: 'PHL', label: 'Philadelphia 30th St', match: STATION_ALIASES.phl },
+  { code: 'WAS', label: 'Washington Union', match: STATION_ALIASES.was },
+  { code: 'BOS', label: 'Boston South', match: STATION_ALIASES.bos },
+  { code: 'NWK', label: 'Newark Penn', match: STATION_ALIASES.nwk },
+  { code: 'BAL', label: 'Baltimore Penn', match: STATION_ALIASES.bal },
+  { code: 'CHI', label: 'Chicago Union', match: STATION_ALIASES.chi },
 ];
+
+function expandTerms(raw) {
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return [];
+  return STATION_ALIASES[clean] || [clean];
+}
+
+function haversineMiles(lat1, lon1, lat2, lon2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 3958.8;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function parseRouteQuery(query) {
+  const match = query.trim().match(/^(.+?)\s+(?:to|->|→|-)\s+(.+)$/i);
+  if (!match) return null;
+  const from = match[1].trim();
+  const to = match[2].trim();
+  if (!from || !to) return null;
+  return { from, to, fromTerms: expandTerms(from), toTerms: expandTerms(to) };
+}
+
+function trainMatchesRoute(train, route) {
+  const stops = Array.isArray(train.stops) ? train.stops.map((s) => String(s).toLowerCase()) : [];
+  const haystack = [train.nextStop, train.service, train.name, ...stops]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  const hasFrom = route.fromTerms.some((term) => haystack.includes(term));
+  const hasTo = route.toTerms.some((term) => haystack.includes(term));
+  if (!hasFrom || !hasTo) return false;
+
+  if (stops.length >= 2) {
+    const fromIdx = stops.findIndex((s) => route.fromTerms.some((t) => s.includes(t)));
+    const toIdx = stops.findIndex((s) => route.toTerms.some((t) => s.includes(t)));
+    if (fromIdx !== -1 && toIdx !== -1 && fromIdx > toIdx) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function trainMatchesStation(train, query, quickPreset) {
   const haystack = [
@@ -25,24 +90,85 @@ function trainMatchesStation(train, query, quickPreset) {
     return quickPreset.match.some((term) => haystack.includes(term));
   }
   if (!query) return true;
-  return haystack.includes(query);
+  const terms = expandTerms(query);
+  return terms.some((term) => haystack.includes(term));
 }
 
 export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
   const [selectedCode, setSelectedCode] = useState('NYP');
   const [search, setSearch] = useState('');
+  const [userCoords, setUserCoords] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const [nearMeMode, setNearMeMode] = useState(false);
+
+  const routeQuery = useMemo(() => parseRouteQuery(search), [search]);
 
   const activePreset = useMemo(
-    () => (search.trim() ? null : QUICK_STATIONS.find((s) => s.code === selectedCode) || null),
-    [selectedCode, search]
+    () =>
+      search.trim() || nearMeMode
+        ? null
+        : QUICK_STATIONS.find((s) => s.code === selectedCode) || null,
+    [selectedCode, search, nearMeMode]
   );
+
+  const handleNearMe = () => {
+    if (userCoords) {
+      setNearMeMode((v) => !v);
+      return;
+    }
+    if (!navigator.geolocation) return;
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        setNearMeMode(true);
+        setLocating(false);
+      },
+      () => {
+        setLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  };
 
   const matchingTrains = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return trains
-      .filter((t) => trainMatchesStation(t, q, activePreset))
-      .sort((a, b) => (b.speedMph || 0) - (a.speedMph || 0));
-  }, [trains, search, activePreset]);
+
+    const filtered = trains.filter((t) => {
+      if (routeQuery) return trainMatchesRoute(t, routeQuery);
+      if (q) return trainMatchesStation(t, q, null);
+      if (nearMeMode) return Array.isArray(t.coords) && t.coords.length === 2;
+      return trainMatchesStation(t, '', activePreset);
+    });
+
+    const withDist = filtered.map((t) => {
+      let distanceMi = null;
+      if (userCoords && Array.isArray(t.coords) && t.coords.length === 2) {
+        const [lon, lat] = t.coords;
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          distanceMi = haversineMiles(userCoords.lat, userCoords.lon, lat, lon);
+        }
+      }
+      return { ...t, distanceMi };
+    });
+
+    return withDist.sort((a, b) => {
+      if (userCoords && (nearMeMode || routeQuery || q)) {
+        const da = a.distanceMi ?? Number.POSITIVE_INFINITY;
+        const db = b.distanceMi ?? Number.POSITIVE_INFINITY;
+        if (da !== db) return da - db;
+      }
+      return (b.speedMph || 0) - (a.speedMph || 0);
+    });
+  }, [trains, search, routeQuery, activePreset, nearMeMode, userCoords]);
+
+  const footerLabel = routeQuery
+    ? `${routeQuery.from.toUpperCase()} → ${routeQuery.to.toUpperCase()}${userCoords ? ' · Nearest first' : ''}`
+    : nearMeMode
+      ? 'Nearest live trains'
+      : activePreset
+        ? activePreset.label
+        : `Search: "${search.trim()}"`;
 
   return (
     <div
@@ -78,7 +204,7 @@ export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.01em' }}>
-            Station Board
+            Station & Route Search
           </div>
           <button
             type="button"
@@ -102,7 +228,7 @@ export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search any station (e.g. Trenton, BWI, LAX)..."
+          placeholder="Try 'PHL to NYC', 'DC to NY', or any station..."
           style={{
             width: '100%',
             boxSizing: 'border-box',
@@ -117,14 +243,32 @@ export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
         />
 
         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={handleNearMe}
+            style={{
+              border: 'none',
+              cursor: 'pointer',
+              padding: '4px 9px',
+              borderRadius: 999,
+              fontSize: 11,
+              fontWeight: 600,
+              background: nearMeMode ? '#38bdf8' : 'rgba(56, 189, 248, 0.16)',
+              color: nearMeMode ? '#050811' : '#7dd3fc',
+            }}
+          >
+            {locating ? 'Locating…' : '◎ Near Me'}
+          </button>
+
           {QUICK_STATIONS.map((st) => {
-            const active = !search.trim() && selectedCode === st.code;
+            const active = !search.trim() && !nearMeMode && selectedCode === st.code;
             return (
               <button
                 key={st.code}
                 type="button"
                 onClick={() => {
                   setSearch('');
+                  setNearMeMode(false);
                   setSelectedCode(st.code);
                 }}
                 style={{
@@ -161,7 +305,7 @@ export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
       >
         {matchingTrains.length === 0 ? (
           <div style={{ padding: 18, textAlign: 'center', fontSize: 12, color: '#94a3b8' }}>
-            No active trains currently serving this station.
+            No active trains currently matching this route or station.
           </div>
         ) : (
           matchingTrains.map((train) => (
@@ -212,6 +356,7 @@ export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
                   }}
                 >
                   Next: {train.nextStop || 'En route'}
+                  {train.distanceMi != null ? ` · ${train.distanceMi.toFixed(1)} mi away` : ''}
                 </div>
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -237,7 +382,7 @@ export default function StationBoard({ trains = [], onSelectTrain, onClose }) {
           justifyContent: 'space-between',
         }}
       >
-        <span>{activePreset ? activePreset.label : `Search: "${search.trim()}"`}</span>
+        <span>{footerLabel}</span>
         <span>{matchingTrains.length} live</span>
       </div>
     </div>
