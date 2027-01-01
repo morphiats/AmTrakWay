@@ -103,7 +103,7 @@ function normalizeLiveTrains(data) {
   const rawList = Array.isArray(data?.trains) ? data.trains : [];
 
   return rawList
-    .map((item) => {
+    .map((item, idx) => {
       const route = item.route || 'Amtrak';
       const stops = Array.isArray(item.stops) ? item.stops : [];
       const orig = stops[0]?.name || '';
@@ -114,7 +114,7 @@ function normalizeLiveTrains(data) {
       const status = delayMin > 0 ? `+${delayMin} min` : 'On Time';
 
       return {
-        id: `live-${item.id || item.number}`,
+        id: `live-${item.id || item.number}-${idx}`,
         number: String(item.number || item.id || ''),
         name: item.name || `${route} #${item.number || ''}`.trim(),
         service: routeLine,
@@ -139,6 +139,7 @@ export default function App() {
   const [feedMeta, setFeedMeta] = useState({ source: 'amtraker-v3', updatedAt: null });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [routeFilter, setRouteFilter] = useState('all');
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -195,16 +196,21 @@ export default function App() {
 
   const filteredLiveTrains = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return liveTrains.slice(0, 80);
-    return liveTrains
-      .filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          t.service.toLowerCase().includes(q) ||
-          t.nextStop.toLowerCase().includes(q)
-      )
-      .slice(0, 80);
-  }, [liveTrains, search]);
+    return liveTrains.filter((t) => {
+      const text = `${t.name} ${t.service} ${t.nextStop}`.toLowerCase();
+      if (routeFilter === 'acela' && !text.includes('acela')) return false;
+      if (routeFilter === 'regional' && !text.includes('regional')) return false;
+      if (routeFilter === 'keystone' && !text.includes('keystone')) return false;
+      if (
+        routeFilter === 'long' &&
+        (text.includes('acela') || text.includes('regional') || text.includes('keystone'))
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return text.includes(q);
+    });
+  }, [liveTrains, search, routeFilter]);
 
   const activeStops =
     selectedTrain.stops && selectedTrain.stops.length >= 2
@@ -399,6 +405,38 @@ export default function App() {
                 outline: 'none',
               }}
             />
+            <div style={{ display: 'flex', gap: 6, marginTop: 10, overflowX: 'auto' }}>
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'acela', label: 'Acela' },
+                { id: 'regional', label: 'Regional' },
+                { id: 'keystone', label: 'Keystone' },
+                { id: 'long', label: 'Other' },
+              ].map((chip) => {
+                const active = routeFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setRouteFilter(chip.id)}
+                    style={{
+                      border: 'none',
+                      cursor: 'pointer',
+                      padding: '5px 10px',
+                      borderRadius: 999,
+                      fontSize: 11.5,
+                      fontWeight: 500,
+                      color: active ? '#050811' : '#cbd5e1',
+                      background: active ? '#f8fafc' : 'rgba(255,255,255,0.08)',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
             <div
               style={{
                 display: 'flex',
@@ -408,7 +446,9 @@ export default function App() {
                 color: '#64748b',
               }}
             >
-              <span>Feed: {feedMeta.source}</span>
+              <span>
+                Showing {filteredLiveTrains.length} of {liveTrains.length} · {feedMeta.source}
+              </span>
               <span>
                 {feedMeta.updatedAt
                   ? `Synced ${new Date(feedMeta.updatedAt).toLocaleTimeString([], {
@@ -420,7 +460,18 @@ export default function App() {
             </div>
           </div>
 
-          <div style={{ overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              WebkitOverflowScrolling: 'touch',
+              padding: 8,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
             {filteredLiveTrains.length === 0 ? (
               <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: '#94a3b8' }}>
                 {liveTrains.length === 0 ? 'Loading live Amtrak feed…' : 'No matching trains'}
