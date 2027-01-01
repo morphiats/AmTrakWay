@@ -2,6 +2,31 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
+const DARK_RASTER_STYLE = {
+  version: 8,
+  sources: {
+    'carto-dark': {
+      type: 'raster',
+      tiles: [
+        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+      ],
+      tileSize: 256,
+    },
+  },
+  layers: [
+    {
+      id: 'carto-dark-layer',
+      type: 'raster',
+      source: 'carto-dark',
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
+};
+
 function toGeoJSON(trains, selectedId) {
   return {
     type: 'FeatureCollection',
@@ -45,10 +70,13 @@ export default function LiveRailMap({
     const container = containerRef.current;
     if (!container) return;
 
+    const MapClass = maplibregl.Map || maplibregl.default?.Map;
+    if (!MapClass) return;
+
     const initialCenter = selectedTrain?.coords || [-75.1652, 39.9526];
-    const map = new maplibregl.Map({
+    const map = new MapClass({
       container,
-      style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+      style: DARK_RASTER_STYLE,
       center: initialCenter,
       zoom: selectedTrain?.coords ? 6.2 : 4.2,
       attributionControl: false,
@@ -64,7 +92,6 @@ export default function LiveRailMap({
         data: toGeoJSON(curTrains, curSel?.id),
       });
 
-      // Soft outer glow
       map.addLayer({
         id: 'trains-glow',
         type: 'circle',
@@ -72,18 +99,17 @@ export default function LiveRailMap({
         paint: {
           'circle-radius': ['case', ['==', ['get', 'selected'], 1], 18, 9],
           'circle-color': ['get', 'color'],
-          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.35, 0.18],
+          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.38, 0.22],
           'circle-blur': 0.7,
         },
       });
 
-      // Crisp train dot
       map.addLayer({
         id: 'trains-dot',
         type: 'circle',
         source: 'amtrak-trains',
         paint: {
-          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 7, 4.5],
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 7.5, 4.8],
           'circle-color': ['get', 'color'],
           'circle-stroke-width': ['case', ['==', ['get', 'selected'], 1], 2.5, 1.2],
           'circle-stroke-color': '#f8fafc',
@@ -100,8 +126,7 @@ export default function LiveRailMap({
       map.on('click', 'trains-dot', (e) => {
         const feat = e.features?.[0];
         if (!feat) return;
-        const { id } = feat.properties;
-        latestPropsRef.current.onSelectTrain?.(id);
+        latestPropsRef.current.onSelectTrain?.(feat.properties.id);
       });
 
       map.on('dblclick', 'trains-dot', (e) => {
@@ -111,6 +136,8 @@ export default function LiveRailMap({
         latestPropsRef.current.onSelectTrain?.(feat.properties.id);
         latestPropsRef.current.onRideIn3D?.();
       });
+
+      map.resize();
     });
 
     return () => {
@@ -120,7 +147,6 @@ export default function LiveRailMap({
     };
   }, []);
 
-  // Sync live trains GeoJSON whenever the feed or selection updates
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
@@ -130,7 +156,6 @@ export default function LiveRailMap({
     }
   }, [trains, selectedTrain?.id]);
 
-  // Smoothly fly to newly selected train
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !selectedTrain?.coords) return;
