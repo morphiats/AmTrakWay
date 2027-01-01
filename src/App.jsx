@@ -530,15 +530,15 @@ export default function App() {
           style: {
             version: 8,
             sources: {
-              carto: {
+              osm: {
                 type: 'raster',
-                tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
+                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
                 tileSize: 256,
-                attribution: '© OpenStreetMap contributors © CARTO',
+                attribution: '© OpenStreetMap contributors',
               },
             },
             layers: [
-              { id: 'carto-dark', type: 'raster', source: 'carto' },
+              { id: 'osm-dark', type: 'raster', source: 'osm' },
             ],
           },
           center: viewRef.current.center,

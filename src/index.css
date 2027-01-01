@@ -6,3 +6,8 @@ html, body, #root {
   overflow: hidden;
   background: #090d16;
 }
+
+/* amtrak-dark-canvas */
+.maplibregl-canvas {
+  filter: invert(94%) hue-rotate(180deg) brightness(0.82) contrast(1.12);
+}
