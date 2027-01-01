@@ -529,7 +529,30 @@ export default function App() {
 
         const map = new maplibre.Map({
           container: containerRef.current,
-          style: 'https://tiles.openfreemap.org/styles/positron',
+          style: {
+            version: 8,
+            sources: {
+              'esri-dark-base': {
+                type: 'raster',
+                tiles: [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+                ],
+                tileSize: 256,
+                attribution: '© Esri, HERE, Garmin, OpenStreetMap contributors',
+              },
+              'esri-dark-labels': {
+                type: 'raster',
+                tiles: [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+                ],
+                tileSize: 256,
+              },
+            },
+            layers: [
+              { id: 'esri-dark-base-layer', type: 'raster', source: 'esri-dark-base' },
+              { id: 'esri-dark-labels-layer', type: 'raster', source: 'esri-dark-labels' },
+            ],
+          },
           center: viewRef.current.center,
           zoom: viewRef.current.zoom,
           antialias: true,
@@ -537,76 +560,6 @@ export default function App() {
         });
 
         map.on('load', () => {
-          const style = map.getStyle();
-          const layers = style?.layers || [];
-
-          // 1) Restyle OpenFreeMap Positron into Subwaze dark charcoal
-          for (const layer of layers) {
-            const id = (layer.id || '').toLowerCase();
-            try {
-              if (layer.type === 'background') {
-                map.setPaintProperty(layer.id, 'background-color', '#0b0f17');
-              } else if (layer.type === 'fill') {
-                if (id.includes('water')) {
-                  map.setPaintProperty(layer.id, 'fill-color', '#070b12');
-                } else if (id.includes('park') || id.includes('green') || id.includes('wood') || id.includes('landcover')) {
-                  map.setPaintProperty(layer.id, 'fill-color', '#111827');
-                } else if (id.includes('building')) {
-                  map.setPaintProperty(layer.id, 'fill-color', '#161e2e');
-                } else {
-                  map.setPaintProperty(layer.id, 'fill-color', '#0f141f');
-                }
-              } else if (layer.type === 'line') {
-                if (id.includes('water')) {
-                  map.setPaintProperty(layer.id, 'line-color', '#0a1220');
-                } else if (id.includes('rail')) {
-                  map.setPaintProperty(layer.id, 'line-color', '#334155');
-                } else if (id.includes('motorway') || id.includes('trunk') || id.includes('primary')) {
-                  map.setPaintProperty(layer.id, 'line-color', '#243044');
-                } else {
-                  map.setPaintProperty(layer.id, 'line-color', '#192231');
-                }
-              } else if (layer.type === 'symbol') {
-                map.setPaintProperty(layer.id, 'text-color', '#94a3b8');
-                map.setPaintProperty(layer.id, 'text-halo-color', '#0b0f17');
-                map.setPaintProperty(layer.id, 'text-halo-width', 1.2);
-              }
-            } catch (_) {}
-          }
-
-          const labelLayer = layers.find(
-            (l) => l.type === 'symbol' && l.layout && l.layout['text-field']
-          );
-
-          // 2) Add true 3D extruded buildings
-          const hasVectorSource = style?.sources && style.sources.openmaptiles;
-          if (hasVectorSource && !map.getLayer('3d-buildings')) {
-            map.addLayer(
-              {
-                id: '3d-buildings',
-                source: 'openmaptiles',
-                'source-layer': 'building',
-                type: 'fill-extrusion',
-                minzoom: 12.5,
-                paint: {
-                  'fill-extrusion-color': [
-                    'interpolate',
-                    ['linear'],
-                    ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
-                    0, '#172030',
-                    40, '#222f46',
-                    120, '#314260'
-                  ],
-                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 14],
-                  'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
-                  'fill-extrusion-opacity': 0.92,
-                },
-              },
-              labelLayer?.id
-            );
-          }
-
-          // 3) Add glowing Northeast Corridor rail ribbon
           if (!map.getSource('nec-corridor')) {
             map.addSource('nec-corridor', {
               type: 'geojson',
@@ -615,19 +568,19 @@ export default function App() {
                 geometry: {
                   type: 'LineString',
                   coordinates: [
-                    [-73.9935, 40.7506], // NY Penn
-                    [-74.0640, 40.7610], // Secaucus
-                    [-74.1642, 40.7347], // Newark Penn
-                    [-74.1904, 40.7044], // Newark Airport
-                    [-74.3292, 40.5681], // Metropark
-                    [-74.4451, 40.4964], // New Brunswick
-                    [-74.6231, 40.3164], // Princeton Jct
-                    [-74.7544, 40.2185], // Trenton
-                    [-75.1819, 39.9557], // 30th St Philadelphia
-                    [-75.5511, 39.7372], // Wilmington
-                    [-76.6157, 39.3074], // Baltimore Penn
-                    [-76.6939, 39.1924], // BWI
-                    [-77.0064, 38.8971], // DC Union
+                    [-73.9935, 40.7506],
+                    [-74.0640, 40.7610],
+                    [-74.1642, 40.7347],
+                    [-74.1904, 40.7044],
+                    [-74.3292, 40.5681],
+                    [-74.4451, 40.4964],
+                    [-74.6231, 40.3164],
+                    [-74.7544, 40.2185],
+                    [-75.1819, 39.9557],
+                    [-75.5511, 39.7372],
+                    [-76.6157, 39.3074],
+                    [-76.6939, 39.1924],
+                    [-77.0064, 38.8971],
                   ],
                 },
               },
@@ -641,9 +594,9 @@ export default function App() {
                 'line-color': '#38bdf8',
                 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 14],
                 'line-blur': 6,
-                'line-opacity': 0.45,
+                'line-opacity': 0.5,
               },
-            }, labelLayer?.id);
+            });
 
             map.addLayer({
               id: 'nec-corridor-core',
@@ -654,7 +607,7 @@ export default function App() {
                 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.5, 16, 3.5],
                 'line-opacity': 0.95,
               },
-            }, labelLayer?.id);
+            });
           }
         });
         mapRef.current = map;
