@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Acela3DScene from './components/Acela3DScene';
 
 const CORRIDOR_STOPS = [
@@ -9,7 +9,7 @@ const CORRIDOR_STOPS = [
   { code: 'WAS', name: 'Washington Union', mile: 226 },
 ];
 
-const FLEET = [
+const FEATURED_FLEET = [
   {
     id: 'acela-2151',
     number: '2151',
@@ -17,9 +17,9 @@ const FLEET = [
     service: 'Acela Express · Northeast Corridor',
     color: '#38bdf8',
     speedMph: 148,
-    delayMin: 0,
-    stopIndex: 1,
-    eta: '14 min to Philadelphia 30th St',
+    status: 'On Time',
+    nextStop: 'Philadelphia 30th St',
+    isLive: false,
   },
   {
     id: 'ner-171',
@@ -28,9 +28,9 @@ const FLEET = [
     service: 'Regional · Boston → Roanoke',
     color: '#34d399',
     speedMph: 118,
-    delayMin: 2,
-    stopIndex: 2,
-    eta: '22 min to Baltimore Penn',
+    status: 'On Time',
+    nextStop: 'Baltimore Penn',
+    isLive: false,
   },
   {
     id: 'keystone-642',
@@ -39,9 +39,9 @@ const FLEET = [
     service: 'Keystone Service · Harrisburg → NYP',
     color: '#fbbf24',
     speedMph: 110,
-    delayMin: 0,
-    stopIndex: 3,
-    eta: '19 min to Washington Union',
+    status: 'On Time',
+    nextStop: 'Washington Union',
+    isLive: false,
   },
 ];
 
@@ -53,43 +53,94 @@ const VIEWS = [
 ];
 
 const glass = {
-  background: 'rgba(10, 15, 28, 0.62)',
+  background: 'rgba(10, 15, 28, 0.66)',
   backdropFilter: 'blur(24px) saturate(160%)',
   WebkitBackdropFilter: 'blur(24px) saturate(160%)',
   border: '1px solid rgba(255, 255, 255, 0.11)',
   boxShadow: '0 20px 50px rgba(0, 0, 0, 0.45)',
 };
 
+function getRouteColor(routeName = '') {
+  const r = routeName.toLowerCase();
+  if (r.includes('acela')) return '#38bdf8';
+  if (r.includes('regional')) return '#34d399';
+  if (r.includes('keystone')) return '#fbbf24';
+  if (r.includes('silver') || r.includes('empire') || r.includes('zephyr')) return '#a78bfa';
+  return '#60a5fa';
+}
+
+function normalizeLiveTrains(data) {
+  const rawList = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.trains)
+    ? data.trains
+    : Array.isArray(data?.features)
+    ? data.features.map((f) => ({ ...(f.properties || {}), id: f.id || f.properties?.id }))
+    : [];
+
+  return rawList
+    .map((item, idx) => {
+      const num = String(item.trainNum || item.trainNumber || item.number || item.id || idx);
+      const route = item.routeName || item.route || item.service || 'Amtrak Service';
+      const rawSpeed = Number(item.velocity ?? item.speed ?? item.speedMph ?? 0);
+      const speedMph = Number.isFinite(rawSpeed) && rawSpeed > 0 ? Math.round(rawSpeed) : 0;
+      const orig = item.origName || item.origin || '';
+      const dest = item.destName || item.destination || '';
+      const routeLine = orig && dest ? `${route} · ${orig} → ${dest}` : route;
+      const nextStop =
+        item.eventName ||
+        item.nextStop ||
+        dest ||
+        'In Transit';
+      const status =
+        item.statusMsg ||
+        item.trainTimely ||
+        (item.delayMin > 0 ? `+${item.delayMin} min` : 'On Time');
+
+      return {
+        id: `live-${num}-${idx}`,
+        number: num,
+        name: `${route} ${num}`.trim(),
+        service: routeLine,
+        color: getRouteColor(route),
+        speedMph,
+        status,
+        nextStop,
+        isLive: true,
+      };
+    })
+    .sort((a, b) => b.speedMph - a.speedMph);
+}
+
 export default function App() {
-  const [selectedId, setSelectedId] = useState(FLEET[0].id);
+  const [selectedTrain, setSelectedTrain] = useState(FEATURED_FLEET[0]);
   const [cameraView, setCameraView] = useState('ride');
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0.34);
-  const [liveCount, setLiveCount] = useState(null);
+  const [liveTrains, setLiveTrains] = useState([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [search, setSearch] = useState('');
 
-  const activeTrain = FLEET.find((t) => t.id === selectedId) || FLEET[0];
-
-  // Quietly poll your live /api/trains endpoint to display live corridor count
   useEffect(() => {
     let active = true;
-    fetch('/api/trains')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        const count = Array.isArray(data?.trains)
-          ? data.trains.length
-          : Array.isArray(data?.features)
-          ? data.features.length
-          : null;
-        if (count) setLiveCount(count);
-      })
-      .catch(() => {});
+    const loadTrains = () => {
+      fetch('/api/trains')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
+          const normalized = normalizeLiveTrains(data);
+          if (normalized.length) setLiveTrains(normalized);
+        })
+        .catch(() => {});
+    };
+    loadTrains();
+    const poll = setInterval(loadTrains, 30000);
     return () => {
       active = false;
+      clearInterval(poll);
     };
   }, []);
 
-  // Advance journey progress smoothly
   useEffect(() => {
     if (paused) return;
     const timer = setInterval(() => {
@@ -98,11 +149,29 @@ export default function App() {
     return () => clearInterval(timer);
   }, [paused]);
 
+  const filteredLiveTrains = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return liveTrains.slice(0, 60);
+    return liveTrains
+      .filter(
+        (t) =>
+          t.name.toLowerCase().includes(q) ||
+          t.service.toLowerCase().includes(q) ||
+          t.nextStop.toLowerCase().includes(q)
+      )
+      .slice(0, 60);
+  }, [liveTrains, search]);
+
   const currentStopIdx = Math.min(
     CORRIDOR_STOPS.length - 1,
     Math.floor(progress * CORRIDOR_STOPS.length)
   );
-  const nextStop = CORRIDOR_STOPS[Math.min(CORRIDOR_STOPS.length - 1, currentStopIdx + 1)];
+  const displayNextStop = selectedTrain.isLive
+    ? selectedTrain.nextStop
+    : CORRIDOR_STOPS[Math.min(CORRIDOR_STOPS.length - 1, currentStopIdx + 1)].name;
+
+  // Keep a gentle cruise speed in 3D if a live train is currently stopped at a platform
+  const sceneSpeed = selectedTrain.speedMph > 0 ? selectedTrain.speedMph : 18;
 
   return (
     <div
@@ -118,8 +187,8 @@ export default function App() {
     >
       <Acela3DScene
         cameraView={cameraView}
-        accentColor={activeTrain.color}
-        speedMph={activeTrain.speedMph}
+        accentColor={selectedTrain.color}
+        speedMph={sceneSpeed}
         paused={paused}
       />
 
@@ -134,18 +203,23 @@ export default function App() {
           alignItems: 'center',
           justifyContent: 'space-between',
           pointerEvents: 'none',
-          zIndex: 10,
+          zIndex: 20,
         }}
       >
-        <div
+        <button
+          type="button"
+          onClick={() => setDrawerOpen((o) => !o)}
           style={{
             ...glass,
             pointerEvents: 'auto',
+            cursor: 'pointer',
+            color: '#f8fafc',
             display: 'flex',
             alignItems: 'center',
             gap: 12,
             padding: '10px 16px',
             borderRadius: 999,
+            outline: 'none',
           }}
         >
           <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.02em' }}>
@@ -158,7 +232,7 @@ export default function App() {
               alignItems: 'center',
               gap: 6,
               fontSize: 12,
-              color: '#94a3b8',
+              color: drawerOpen ? '#f8fafc' : '#94a3b8',
               fontWeight: 500,
             }}
           >
@@ -171,11 +245,14 @@ export default function App() {
                 boxShadow: '0 0 10px #34d399',
               }}
             />
-            {liveCount ? `${liveCount} Live Trains` : 'NEC 3D Telemetry'}
+            {liveTrains.length ? `${liveTrains.length} Live Trains` : 'NEC 3D Telemetry'}
+            <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 2 }}>
+              {drawerOpen ? '▲' : '▼'}
+            </span>
           </span>
-        </div>
+        </button>
 
-        {/* Sleek Fleet Switcher */}
+        {/* Sleek Featured Fleet Switcher */}
         <div
           style={{
             ...glass,
@@ -186,13 +263,13 @@ export default function App() {
             borderRadius: 999,
           }}
         >
-          {FLEET.map((train) => {
-            const active = train.id === activeTrain.id;
+          {FEATURED_FLEET.map((train) => {
+            const active = train.id === selectedTrain.id;
             return (
               <button
                 key={train.id}
                 type="button"
-                onClick={() => setSelectedId(train.id)}
+                onClick={() => setSelectedTrain(train)}
                 style={{
                   border: 'none',
                   cursor: 'pointer',
@@ -224,46 +301,179 @@ export default function App() {
         </div>
       </header>
 
-      {/* Left Journey Card (Subwaze / Apple Maps Style) */}
+      {/* Frosted-Glass Live Trains Drawer */}
+      {drawerOpen && (
+        <aside
+          style={{
+            ...glass,
+            position: 'fixed',
+            top: 76,
+            left: 20,
+            width: 340,
+            maxHeight: 'calc(100vh - 280px)',
+            borderRadius: 22,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            zIndex: 25,
+          }}
+        >
+          <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search train #, route, or city..."
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                background: 'rgba(255,255,255,0.07)',
+                border: '1px solid rgba(255,255,255,0.1)',
+                borderRadius: 12,
+                padding: '9px 12px',
+                color: '#f8fafc',
+                fontSize: 13,
+                outline: 'none',
+              }}
+            />
+          </div>
+
+          <div style={{ overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {filteredLiveTrains.length === 0 ? (
+              <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: '#94a3b8' }}>
+                {liveTrains.length === 0 ? 'Loading live Amtrak feed…' : 'No matching trains'}
+              </div>
+            ) : (
+              filteredLiveTrains.map((train) => {
+                const active = train.id === selectedTrain.id;
+                return (
+                  <button
+                    key={train.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTrain(train);
+                      setDrawerOpen(false);
+                    }}
+                    style={{
+                      border: 'none',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      padding: '10px 12px',
+                      borderRadius: 14,
+                      background: active ? 'rgba(255,255,255,0.14)' : 'transparent',
+                      color: '#f8fafc',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      transition: 'background 150ms ease',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          letterSpacing: '-0.01em',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            background: train.color,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {train.name}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: '#94a3b8',
+                          marginTop: 2,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {train.service}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>
+                        {train.speedMph} <span style={{ fontSize: 10.5, color: '#94a3b8' }}>mph</span>
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#34d399' }}>{train.status}</div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Left Journey Card */}
       <aside
         style={{
           ...glass,
           position: 'fixed',
           left: 20,
           bottom: 24,
-          width: 310,
+          width: 318,
           padding: 20,
           borderRadius: 22,
           zIndex: 10,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
             <div
               style={{
                 fontSize: 11,
                 fontWeight: 600,
                 textTransform: 'uppercase',
-                letterSpacing: '0.08em',
-                color: activeTrain.color,
+                letterSpacing: '0.07em',
+                color: selectedTrain.color,
                 marginBottom: 4,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              {activeTrain.service}
+              {selectedTrain.isLive ? 'Live Telemetry · ' : ''}
+              {selectedTrain.service}
             </div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: '-0.03em' }}>
-              {activeTrain.name}
+            <h1
+              style={{
+                margin: 0,
+                fontSize: 21,
+                fontWeight: 600,
+                letterSpacing: '-0.03em',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {selectedTrain.name}
             </h1>
           </div>
-          <div style={{ textAlign: 'right' }}>
+          <div style={{ textAlign: 'right', flexShrink: 0 }}>
             <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.03em' }}>
-              {paused ? 0 : activeTrain.speedMph}
+              {paused ? 0 : selectedTrain.speedMph}
               <span style={{ fontSize: 12, fontWeight: 500, color: '#94a3b8', marginLeft: 3 }}>
                 mph
               </span>
             </div>
             <div style={{ fontSize: 11.5, color: '#34d399', fontWeight: 500 }}>
-              {activeTrain.delayMin === 0 ? 'On Time' : `+${activeTrain.delayMin} min`}
+              {selectedTrain.status}
             </div>
           </div>
         </div>
@@ -279,8 +489,10 @@ export default function App() {
               marginBottom: 8,
             }}
           >
-            <span>Next: {nextStop.name}</span>
-            <span style={{ color: '#e2e8f0', fontWeight: 500 }}>
+            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Next: {displayNextStop}
+            </span>
+            <span style={{ color: '#e2e8f0', fontWeight: 500, marginLeft: 8 }}>
               {Math.round(progress * 100)}%
             </span>
           </div>
@@ -297,8 +509,8 @@ export default function App() {
                 width: `${progress * 100}%`,
                 height: '100%',
                 borderRadius: 999,
-                background: activeTrain.color,
-                boxShadow: `0 0 12px ${activeTrain.color}`,
+                background: selectedTrain.color,
+                boxShadow: `0 0 12px ${selectedTrain.color}`,
                 transition: 'width 120ms linear',
               }}
             />
