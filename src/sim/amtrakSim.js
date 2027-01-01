@@ -11,7 +11,7 @@ const TRAINS = [
     id: 'acela-2151',
     name: 'Acela 2151',
     color: '#38bdf8',
-    speed: 0.045,
+    speed: 0.009,
     offset: 0.05,
     path: [
       [-73.9935, 40.7505],
@@ -25,7 +25,7 @@ const TRAINS = [
     id: 'ner-171',
     name: 'Northeast Regional 171',
     color: '#34d399',
-    speed: 0.038,
+    speed: 0.0075,
     offset: 0.42,
     path: [
       [-77.0064, 38.8977],
@@ -39,7 +39,7 @@ const TRAINS = [
     id: 'keystone-642',
     name: 'Keystone 642',
     color: '#fbbf24',
-    speed: 0.06,
+    speed: 0.012,
     offset: 0.71,
     path: [
       [-75.1815, 39.9557],

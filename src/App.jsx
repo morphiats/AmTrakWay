@@ -565,7 +565,7 @@ export default function App() {
                 const view = cameraViewRef.current;
                 const heading = typeof selected?.heading === "number" ? selected.heading : map.getBearing();
                 if (view === "orbit" && !orbitPausedRef.current) {
-                  orbitAngleRef.current = (orbitAngleRef.current + 0.45) % 360;
+                  orbitAngleRef.current = (orbitAngleRef.current + 0.25) % 360;
                 }
                 const targetBearing =
                   view === "top" ? heading :
