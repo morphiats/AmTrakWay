@@ -191,6 +191,7 @@ export default function App() {
   const [cameraView, setCameraView] = useState("ride");
   const cameraViewRef = useRef("ride");
   const followLockedRef = useRef(true);
+  const selectedIdRef = useRef(null);
   const [followLocked, setFollowLocked] = useState(true);
   const [orbitPaused, setOrbitPaused] = useState(false);
   const orbitPausedRef = useRef(false);
@@ -348,6 +349,7 @@ export default function App() {
             const livePos = liveMarker?.getLngLat?.();
             const target = livePos ? [livePos.lng, livePos.lat] : coords;
             followId = id;
+            selectedIdRef.current = id;
             followLockedRef.current = true;
             setFollowLocked(true);
             cameraViewRef.current = "ride";
@@ -605,8 +607,10 @@ export default function App() {
             );
             trainsRef.current = trainsGeoJson.features || [];
             syncMapMarkers({ Marker: maplibre.Marker, __instance: map }, trainsGeoJson);
-            if (followId && followLockedRef.current && !userInteractingRef.current) {
-              const fm = markers.get(followId);
+            const activeFollowId = followId || selectedIdRef.current;
+            if (activeFollowId && followLockedRef.current && !userInteractingRef.current) {
+              followId = activeFollowId;
+              const fm = markers.get(activeFollowId);
               const pos = fm?.getLngLat?.();
               if (pos) {
                 const view = cameraViewRef.current;
@@ -632,11 +636,15 @@ export default function App() {
                   16.8;
                 const curBearing = map.getBearing();
                 const diff = ((targetBearing - curBearing + 540) % 360) - 180;
+                const curCenter = map.getCenter();
                 map.jumpTo({
-                  center: [pos.lng, pos.lat],
-                  bearing: curBearing + diff * 0.12,
-                  pitch: map.getPitch() + (targetPitch - map.getPitch()) * 0.12,
-                  zoom: map.getZoom() + (targetZoom - map.getZoom()) * 0.08,
+                  center: [
+                    curCenter.lng + (pos.lng - curCenter.lng) * 0.1,
+                    curCenter.lat + (pos.lat - curCenter.lat) * 0.1,
+                  ],
+                  bearing: curBearing + diff * 0.08,
+                  pitch: map.getPitch() + (targetPitch - map.getPitch()) * 0.08,
+                  zoom: map.getZoom() + (targetZoom - map.getZoom()) * 0.06,
                 });
               }
             }
@@ -1000,6 +1008,7 @@ export default function App() {
                 key={mode}
                 type="button"
                 onClick={() => {
+                  if (selected?.id) selectedIdRef.current = selected.id;
                   setCameraView(mode);
                   cameraViewRef.current = mode;
                   followLockedRef.current = true;
