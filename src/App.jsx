@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Acela3DScene from './components/Acela3DScene';
 import LiveRailMap from './components/LiveRailMap';
+import CommuterBar, { getTrainKey } from './components/CommuterBar';
 
 const CORRIDOR_STOPS = [
   { code: 'NYP', name: 'New York Penn' },
@@ -146,6 +147,44 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [routeFilter, setRouteFilter] = useState('all');
+  const [pinnedKey, setPinnedKey] = useState(() => {
+    try {
+      return localStorage.getItem('amtrakway_pinned_train') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [initialLinkApplied, setInitialLinkApplied] = useState(false);
+
+  useEffect(() => {
+    if (initialLinkApplied || liveTrains.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const target = (params.get('train') || pinnedKey || '').trim().toLowerCase();
+    if (target) {
+      const match = liveTrains.find(
+        (t) =>
+          t.id.toLowerCase() === target ||
+          getTrainKey(t).toLowerCase() === target ||
+          t.name.toLowerCase().includes(target)
+      );
+      if (match) {
+        setSelectedId(match.id);
+      }
+    }
+    setInitialLinkApplied(true);
+  }, [liveTrains, initialLinkApplied, pinnedKey]);
+
+  const handleTogglePin = () => {
+    const key = getTrainKey(selectedTrain);
+    const next = pinnedKey === key ? '' : key;
+    setPinnedKey(next);
+    try {
+      if (next) localStorage.setItem('amtrakway_pinned_train', next);
+      else localStorage.removeItem('amtrakway_pinned_train');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -249,6 +288,12 @@ export default function App() {
         overflow: 'hidden',
       }}
     >
+      <CommuterBar
+        train={selectedTrain}
+        isPinned={Boolean(pinnedKey) && getTrainKey(selectedTrain) === pinnedKey}
+        onTogglePin={handleTogglePin}
+      />
+
       {cameraView === 'map' ? (
         <LiveRailMap
           trains={liveTrains}
@@ -462,7 +507,7 @@ export default function App() {
               }}
             >
               <span>
-                Showing {filteredLiveTrains.length} of {liveTrains.length} · {feedMeta.source}
+                Showing {filteredLiveTrains.length} of {liveTrains.length} · {feedMeta.source} · Unofficial tracker
               </span>
               <span>
                 {feedMeta.updatedAt
