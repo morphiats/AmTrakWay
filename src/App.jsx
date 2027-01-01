@@ -367,7 +367,7 @@ export default function App() {
             outline: 'none',
           }}
         >
-          <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.02em' }}><span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><img src="/logo.png" alt="AmtrakWay" style={{ width: 22, height: 22, borderRadius: 6, objectFit: "cover", flexShrink: 0 }} /><span>AmtrakWay</span></span></span>
+          <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.02em' }}><span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><img src="/logo-icon.png" alt="AmtrakWay" style={{ width: 30, height: 30, borderRadius: 8, objectFit: "cover", flexShrink: 0, filter: "drop-shadow(0 0 6px rgba(56, 189, 248, 0.55))" }} /><span>AmtrakWay</span></span></span>
           {!isMobile && (
             <span style={{ width: 1, height: 14, background: 'rgba(255,255,255,0.16)' }} />
           )}
