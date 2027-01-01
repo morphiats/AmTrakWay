@@ -1,5 +1,5 @@
 {
-  "name": "AmtrakWay — Live Rail Tracker",
+  "name": "AmtrakWay \u2014 Live Rail Tracker",
   "short_name": "AmtrakWay",
   "description": "Live Amtrak GPS map and 3D rail telemetry visualizer.",
   "start_url": "/",
@@ -8,9 +8,9 @@
   "theme_color": "#050811",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
