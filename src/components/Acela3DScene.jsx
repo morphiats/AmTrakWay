@@ -7,6 +7,96 @@ const CAMERA_PRESETS = {
   side: { pos: new THREE.Vector3(17.5, 3.6, 2.5), look: new THREE.Vector3(0, 1.3, -2) },
 };
 
+function createSignTexture(stationName, accentHex) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+
+  // Sleek dark architectural sign backing
+  ctx.fillStyle = '#070c18';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle top & bottom accent bars
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, canvas.width, 10);
+  ctx.fillRect(0, canvas.height - 6, canvas.width, 6);
+
+  // Station name typography
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '600 64px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText((stationName || 'NORTHEAST CORRIDOR').toUpperCase(), canvas.width / 2, canvas.height / 2 + 4);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createStationPlatform(stationName, accentHex) {
+  const station = new THREE.Group();
+  const accentColor = new THREE.Color(accentHex);
+
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x131c2e, roughness: 0.72, metalness: 0.25 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.7 });
+  const canopyMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.25,
+    metalness: 0.5,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const edgeGlowMat = new THREE.MeshBasicMaterial({ color: accentColor });
+  const ceilingLightMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+
+  const platformLen = 58;
+
+  for (const side of [-1, 1]) {
+    // Raised concrete/slate platform deck
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.05, platformLen), deckMat);
+    deck.position.set(side * 5.2, 0.52, 0);
+    station.add(deck);
+
+    // Glowing safety edge strip along trackside
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, platformLen), edgeGlowMat);
+    edge.position.set(side * 2.68, 1.06, 0);
+    station.add(edge);
+
+    // Glass-and-steel overhang canopy
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, platformLen), canopyMat);
+    canopy.position.set(side * 5.4, 5.4, 0);
+    station.add(canopy);
+
+    // Continuous architectural ceiling light strip
+    const lightBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, platformLen - 4), ceilingLightMat);
+    lightBar.position.set(side * 4.5, 5.28, 0);
+    station.add(lightBar);
+
+    // Support columns along the platform
+    for (let z = -22; z <= 22; z += 11) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.26, 4.4, 0.26), pillarMat);
+      col.position.set(side * 6.8, 3.2, z);
+      station.add(col);
+    }
+  }
+
+  // Overhead gantry + glowing station name sign
+  const gantry = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.28, 0.35), pillarMat);
+  gantry.position.set(0, 6.9, -12);
+  station.add(gantry);
+
+  const signTex = createSignTexture(stationName, accentHex);
+  const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+  const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 1.65), signMat);
+  signMesh.position.set(0, 6.9, -11.78);
+  station.add(signMesh);
+
+  station.userData = { signMesh, signTex };
+  return station;
+}
+
 function createTrainConsist(accentHex) {
   const train = new THREE.Group();
   const accentColor = new THREE.Color(accentHex);
@@ -32,15 +122,9 @@ function createTrainConsist(accentHex) {
     emissiveIntensity: 0.65,
     roughness: 0.25,
   });
-  const windowMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
-  });
-  const headlightMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-  });
-  const taillightMat = new THREE.MeshBasicMaterial({
-    color: 0xff2a4b,
-  });
+  const windowMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+  const headlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff2a4b });
 
   const carLength = 8.4;
   const carGap = 0.38;
@@ -55,22 +139,18 @@ function createTrainConsist(accentHex) {
     const zPos = startZ + i * (carLength + carGap);
     car.position.set(0, 0, zPos);
 
-    // Main body
     const body = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.85, carLength), hullMat);
     body.position.y = 1.45;
     car.add(body);
 
-    // Sleek roof crown
     const roof = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.28, carLength - 0.15), roofMat);
     roof.position.y = 2.48;
     car.add(roof);
 
-    // Dark undercarriage skirt & bogies
     const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, carLength - 0.2), darkTrimMat);
     skirt.position.y = 0.42;
     car.add(skirt);
 
-    // Dark window band + glowing cabin windows (both sides)
     for (const side of [-1, 1]) {
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.56, carLength - 0.5), darkTrimMat);
       band.position.set(side * 1.18, 1.66, 0);
@@ -80,20 +160,17 @@ function createTrainConsist(accentHex) {
       glow.position.set(side * 1.19, 1.66, 0);
       car.add(glow);
 
-      // Accent livery stripe
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, carLength - 0.08), stripeMat);
       stripe.position.set(side * 1.19, 1.05, 0);
       car.add(stripe);
     }
 
-    // Flexible coupler between cars
     if (!isRear) {
       const coupler = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.4, carGap + 0.15), darkTrimMat);
       coupler.position.set(0, 1.35, carLength / 2 + carGap / 2);
       car.add(coupler);
     }
 
-    // Aerodynamic nose cone for front & rear power cars
     if (isFront || isRear) {
       const dir = isFront ? -1 : 1;
       const noseGeo = new THREE.CylinderGeometry(0.32, 1.18, 3.1, 4);
@@ -105,13 +182,11 @@ function createTrainConsist(accentHex) {
       nose.position.set(0, 1.32, dir * (carLength / 2 + 1.35));
       car.add(nose);
 
-      // Windshield visor
       const visor = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.42, 1.25), darkTrimMat);
       visor.position.set(0, 1.88, dir * (carLength / 2 + 0.6));
       visor.rotation.x = dir * 0.42;
       car.add(visor);
 
-      // Headlights or taillights
       const lightMat = isFront ? headlightMat : taillightMat;
       for (const side of [-0.55, 0.55]) {
         const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.16), lightMat);
@@ -120,7 +195,6 @@ function createTrainConsist(accentHex) {
       }
 
       if (isFront) {
-        // Volumetric-style headlight beams sweeping the tracks
         const beamGeo = new THREE.ConeGeometry(2.8, 22, 24, 1, true);
         beamGeo.rotateX(-Math.PI / 2);
         const beamMat = new THREE.MeshBasicMaterial({
@@ -148,31 +222,43 @@ export default function Acela3DScene({
   accentColor = '#38bdf8',
   speedMph = 148,
   paused = false,
+  stationName = 'Philadelphia 30th St',
 }) {
   const mountRef = useRef(null);
-  const stateRef = useRef({ cameraView, speedMph, paused });
+  const stateRef = useRef({ cameraView, speedMph, paused, stationName, accentColor });
   const trainGroupRef = useRef(null);
+  const stationGroupRef = useRef(null);
   const railGlowMatRef = useRef(null);
 
   useEffect(() => {
-    stateRef.current = { cameraView, speedMph, paused };
-  }, [cameraView, speedMph, paused]);
+    stateRef.current = { cameraView, speedMph, paused, stationName, accentColor };
+  }, [cameraView, speedMph, paused, stationName, accentColor]);
 
-  // Update train accent color smoothly when switching trains
+  // Update livery + rail color when switching trains
   useEffect(() => {
     if (railGlowMatRef.current) {
       railGlowMatRef.current.color.set(accentColor);
     }
-    if (trainGroupRef.current) {
+    if (trainGroupRef.current?.parent) {
       const parent = trainGroupRef.current.parent;
-      if (parent) {
-        parent.remove(trainGroupRef.current);
-        const nextTrain = createTrainConsist(accentColor);
-        parent.add(nextTrain);
-        trainGroupRef.current = nextTrain;
-      }
+      parent.remove(trainGroupRef.current);
+      const nextTrain = createTrainConsist(accentColor);
+      parent.add(nextTrain);
+      trainGroupRef.current = nextTrain;
     }
   }, [accentColor]);
+
+  // Update overhead station sign when next stop or livery changes
+  useEffect(() => {
+    const station = stationGroupRef.current;
+    if (!station?.userData?.signMesh) return;
+    const { signMesh, signTex } = station.userData;
+    const nextTex = createSignTexture(stationName, accentColor);
+    signMesh.material.map = nextTex;
+    signMesh.material.needsUpdate = true;
+    if (signTex) signTex.dispose();
+    station.userData.signTex = nextTex;
+  }, [stationName, accentColor]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -180,13 +266,13 @@ export default function Acela3DScene({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x050811);
-    scene.fog = new THREE.FogExp2(0x050811, 0.0085);
+    scene.fog = new THREE.FogExp2(0x050811, 0.008);
 
     const camera = new THREE.PerspectiveCamera(
       46,
       container.clientWidth / container.clientHeight,
       0.1,
-      420
+      460
     );
     camera.position.copy(CAMERA_PRESETS.ride.pos);
 
@@ -197,7 +283,6 @@ export default function Acela3DScene({
     renderer.toneMappingExposure = 1.15;
     container.appendChild(renderer.domElement);
 
-    // Lighting — crisp Apple-studio rim + cool sky fill
     const ambient = new THREE.HemisphereLight(0x93c5fd, 0x0b1120, 0.85);
     scene.add(ambient);
 
@@ -209,21 +294,19 @@ export default function Acela3DScene({
     rimLight.position.set(-22, 12, -25);
     scene.add(rimLight);
 
-    // Ground plane with subtle architectural grid
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(420, 420),
+      new THREE.PlaneGeometry(460, 460),
       new THREE.MeshStandardMaterial({ color: 0x070b14, roughness: 0.9, metalness: 0.1 })
     );
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
-    const grid = new THREE.GridHelper(360, 72, 0x162238, 0x0e1726);
+    const grid = new THREE.GridHelper(380, 76, 0x162238, 0x0e1726);
     grid.position.y = 0.02;
     scene.add(grid);
 
-    // Glowing NEC rail bed + dual steel rails
     const bed = new THREE.Mesh(
-      new THREE.BoxGeometry(4.4, 0.16, 360),
+      new THREE.BoxGeometry(4.4, 0.16, 380),
       new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 })
     );
     bed.position.y = 0.08;
@@ -237,20 +320,18 @@ export default function Acela3DScene({
     railGlowMatRef.current = railGlowMat;
 
     for (const x of [-0.95, 0.95]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 360), railGlowMat);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 380), railGlowMat);
       rail.position.set(x, 0.22, 0);
       scene.add(rail);
     }
 
-    // Center glowing telemetry guide strip
     const centerStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.04, 360),
+      new THREE.BoxGeometry(0.08, 0.04, 380),
       new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45 })
     );
     centerStrip.position.y = 0.18;
     scene.add(centerStrip);
 
-    // Scrolling world elements (sleepers, catenary arches, 3D city skyline)
     const SPAN = 280;
     const HALF = SPAN / 2;
 
@@ -283,7 +364,13 @@ export default function Acela3DScene({
       arches.push(arch);
     }
 
-    // 3D Dark City Skyline flanking the corridor
+    // 3D Station Platform that sweeps past the corridor
+    const station = createStationPlatform(stationName, accentColor);
+    station.position.z = -155;
+    scene.add(station);
+    stationGroupRef.current = station;
+
+    // 3D Dark City Skyline (set back cleanly so buildings never clip the Ride camera)
     const buildings = [];
     const bldgMatA = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.25 });
     const bldgMatB = new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.6, metalness: 0.3 });
@@ -297,10 +384,10 @@ export default function Acela3DScene({
 
     for (let i = 0; i < 110; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const dist = 11 + rand() * 48;
       const w = 4 + rand() * 10;
       const d = 5 + rand() * 12;
       const h = 8 + Math.pow(rand(), 1.6) * 44;
+      const dist = 16.5 + w / 2 + rand() * 44;
       const z = -HALF + rand() * SPAN;
 
       const group = new THREE.Group();
@@ -311,7 +398,6 @@ export default function Acela3DScene({
       mesh.position.y = h / 2;
       group.add(mesh);
 
-      // Subtle architectural crown strip on taller towers
       if (h > 22) {
         const crown = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.22, d + 0.08), winAccentMat);
         crown.position.y = h - 0.6;
@@ -323,12 +409,10 @@ export default function Acela3DScene({
       buildings.push(group);
     }
 
-    // Add the 3D articulated Acela train
     const train = createTrainConsist(accentColor);
     scene.add(train);
     trainGroupRef.current = train;
 
-    // Interactive drag-to-orbit support in 360° mode (or any mode)
     let isDragging = false;
     let prevX = 0;
     let prevY = 0;
@@ -370,7 +454,6 @@ export default function Acela3DScene({
       const t = clock.elapsedTime;
       const { cameraView: view, speedMph: mph, paused: isPaused } = stateRef.current;
 
-      // Move corridor elements smoothly past the train (+Z)
       const worldSpeed = isPaused ? 0 : (mph / 150) * 62;
       const dz = worldSpeed * dt;
 
@@ -387,15 +470,19 @@ export default function Acela3DScene({
           b.position.z += dz;
           if (b.position.z > HALF) b.position.z -= SPAN;
         }
+        if (stationGroupRef.current) {
+          stationGroupRef.current.position.z += dz;
+          if (stationGroupRef.current.position.z > 150) {
+            stationGroupRef.current.position.z = -240;
+          }
+        }
       }
 
-      // Subtle high-speed suspension micro-sway
       if (trainGroupRef.current && !isPaused) {
         trainGroupRef.current.position.y = Math.sin(t * 7.5) * 0.025;
         trainGroupRef.current.rotation.z = Math.sin(t * 1.8) * 0.008;
       }
 
-      // Smooth damped 60fps camera transitions
       if (view === 'orbit') {
         if (!isDragging) orbitAngle += dt * 0.34;
         const radius = 26;
@@ -409,7 +496,6 @@ export default function Acela3DScene({
         const preset = CAMERA_PRESETS[view] || CAMERA_PRESETS.ride;
         targetPos.copy(preset.pos);
         targetLook.copy(preset.look);
-        // Gentle cinematic breathing
         targetPos.x += Math.sin(t * 0.55) * 0.35;
         targetPos.y += Math.cos(t * 0.45) * 0.18;
       }
@@ -438,6 +524,9 @@ export default function Acela3DScene({
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      if (stationGroupRef.current?.userData?.signTex) {
+        stationGroupRef.current.userData.signTex.dispose();
+      }
       renderer.dispose();
       if (dom.parentNode === container) container.removeChild(dom);
     };

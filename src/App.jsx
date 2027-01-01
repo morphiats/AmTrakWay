@@ -190,6 +190,7 @@ export default function App() {
         accentColor={selectedTrain.color}
         speedMph={sceneSpeed}
         paused={paused}
+        stationName={displayNextStop}
       />
 
       {/* Minimal Top Bar */}
