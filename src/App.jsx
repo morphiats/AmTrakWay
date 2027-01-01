@@ -563,19 +563,33 @@ export default function App() {
               const pos = fm?.getLngLat?.();
               if (pos) {
                 const view = cameraViewRef.current;
-                const heading = typeof selected?.heading === "number" ? selected.heading : map.getBearing();
+                const rawHeading = fm?._heading ?? fm?.getRotation?.() ?? map.getBearing();
+                const heading = typeof rawHeading === "number" ? rawHeading : map.getBearing();
                 if (view === "orbit" && !orbitPausedRef.current) {
                   orbitAngleRef.current = (orbitAngleRef.current + 0.25) % 360;
                 }
                 const targetBearing =
-                  view === "top" ? heading :
+                  view === "top" ? 0 :
+                  view === "side" ? (heading + 90) % 360 :
                   view === "orbit" ? (heading + orbitAngleRef.current) % 360 :
                   heading;
-                const targetPitch = view === "top" ? 0 : view === "side" ? 42 : view === "orbit" ? 36 : 30;
+                const targetPitch =
+                  view === "top" ? 0 :
+                  view === "side" ? 58 :
+                  view === "orbit" ? 56 :
+                  64;
+                const targetZoom =
+                  view === "top" ? 14.8 :
+                  view === "side" ? 16.2 :
+                  view === "orbit" ? 16.0 :
+                  16.8;
+                const curBearing = map.getBearing();
+                const diff = ((targetBearing - curBearing + 540) % 360) - 180;
                 map.jumpTo({
                   center: [pos.lng, pos.lat],
-                  bearing: targetBearing,
-                  pitch: targetPitch,
+                  bearing: curBearing + diff * 0.12,
+                  pitch: map.getPitch() + (targetPitch - map.getPitch()) * 0.12,
+                  zoom: map.getZoom() + (targetZoom - map.getZoom()) * 0.08,
                 });
               }
             }
@@ -941,12 +955,10 @@ export default function App() {
                 onClick={() => {
                   setCameraView(mode);
                   cameraViewRef.current = mode;
-                  const m = mapRef.current;
-                  if (!m) return;
-                  if (mode === "top") m.easeTo({ pitch: 0, bearing: 0, zoom: 13.2, duration: 550 });
-                  else if (mode === "side") m.easeTo({ pitch: 42, zoom: 12.8, duration: 550 });
-                  else if (mode === "ride") m.easeTo({ pitch: 28, zoom: 12.4, duration: 550 });
-                  else m.easeTo({ pitch: 38, zoom: 12.6, duration: 550 });
+                  followLockedRef.current = true;
+                  setFollowLocked(true);
+                  orbitPausedRef.current = false;
+                  setOrbitPaused(false);
                 }}
                 style={{
                   flex: 1,
