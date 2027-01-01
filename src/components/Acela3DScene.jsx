@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 const CAMERA_PRESETS = {
   ride: { pos: new THREE.Vector3(4.8, 3.4, 15.5), look: new THREE.Vector3(0, 1.2, -26) },
@@ -328,8 +331,19 @@ export default function Acela3DScene({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.12;
     container.appendChild(renderer.domElement);
+
+    // Subtle UnrealBloom pass for headlights, glowing rails, and station sign
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(container.clientWidth, container.clientHeight),
+      0.42, // strength
+      0.55, // radius
+      0.72  // threshold
+    );
+    composer.addPass(bloomPass);
 
     const ambient = new THREE.HemisphereLight(0x93c5fd, 0x0b1120, 0.85);
     scene.add(ambient);
@@ -595,7 +609,7 @@ export default function Acela3DScene({
       currentLook.lerp(targetLook, lerpFactor);
       camera.lookAt(currentLook);
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     animate();
@@ -605,6 +619,8 @@ export default function Acela3DScene({
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
+      composer.setSize(container.clientWidth, container.clientHeight);
+      bloomPass.resolution.set(container.clientWidth, container.clientHeight);
     };
     window.addEventListener('resize', onResize);
 
@@ -619,6 +635,7 @@ export default function Acela3DScene({
       if (stationGroupRef.current?.userData?.signTex) {
         stationGroupRef.current.userData.signTex.dispose();
       }
+      composer.dispose();
       renderer.dispose();
       if (dom.parentNode === container) container.removeChild(dom);
     };

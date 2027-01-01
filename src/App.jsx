@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import Acela3DScene from './components/Acela3DScene';
 
 const CORRIDOR_STOPS = [
-  { code: 'NYP', name: 'New York Penn', mile: 0 },
-  { code: 'NWK', name: 'Newark Penn', mile: 10 },
-  { code: 'PHL', name: 'Philadelphia 30th St', mile: 91 },
-  { code: 'BAL', name: 'Baltimore Penn', mile: 185 },
-  { code: 'WAS', name: 'Washington Union', mile: 226 },
+  { code: 'NYP', name: 'New York Penn' },
+  { code: 'NWK', name: 'Newark Penn' },
+  { code: 'PHL', name: 'Philadelphia 30th St' },
+  { code: 'BAL', name: 'Baltimore Penn' },
+  { code: 'WAS', name: 'Washington Union' },
 ];
 
 const FEATURED_FLEET = [
@@ -19,6 +19,7 @@ const FEATURED_FLEET = [
     speedMph: 148,
     status: 'On Time',
     nextStop: 'Philadelphia 30th St',
+    stops: CORRIDOR_STOPS,
     isLive: false,
   },
   {
@@ -30,6 +31,7 @@ const FEATURED_FLEET = [
     speedMph: 118,
     status: 'On Time',
     nextStop: 'Baltimore Penn',
+    stops: CORRIDOR_STOPS,
     isLive: false,
   },
   {
@@ -41,6 +43,7 @@ const FEATURED_FLEET = [
     speedMph: 110,
     status: 'On Time',
     nextStop: 'Washington Union',
+    stops: CORRIDOR_STOPS,
     isLive: false,
   },
 ];
@@ -69,6 +72,49 @@ function getRouteColor(routeName = '') {
   return '#60a5fa';
 }
 
+function makeCode(code, name, fallback) {
+  if (code && String(code).trim()) return String(code).trim().slice(0, 4).toUpperCase();
+  if (name && String(name).trim()) return String(name).trim().slice(0, 3).toUpperCase();
+  return fallback;
+}
+
+function extractLiveStops(item, nextStopName) {
+  // If amtraker-v3 includes a stations array, sample up to 5 key stops along the route
+  if (Array.isArray(item.stations) && item.stations.length >= 2) {
+    const list = item.stations;
+    const picks =
+      list.length <= 5
+        ? list
+        : [
+            list[0],
+            list[Math.floor(list.length * 0.25)],
+            list[Math.floor(list.length * 0.5)],
+            list[Math.floor(list.length * 0.75)],
+            list[list.length - 1],
+          ];
+    return picks.map((s, i) => ({
+      code: makeCode(s.code || s.stationCode, s.name || s.stationName, `S${i + 1}`),
+      name: s.name || s.stationName || s.code || `Stop ${i + 1}`,
+    }));
+  }
+
+  // Otherwise build a clean Origin -> Next Stop -> Destination strip
+  const origName = item.origName || item.origin || 'Origin';
+  const destName = item.destName || item.destination || 'Destination';
+  const origCode = makeCode(item.origCode, origName, 'ORG');
+  const destCode = makeCode(item.destCode, destName, 'DST');
+  const midCode = makeCode(item.eventCode, nextStopName, 'NXT');
+
+  const stops = [{ code: origCode, name: origName }];
+  if (midCode !== origCode && midCode !== destCode) {
+    stops.push({ code: midCode, name: nextStopName });
+  }
+  if (destCode !== origCode) {
+    stops.push({ code: destCode, name: destName });
+  }
+  return stops.length >= 2 ? stops : CORRIDOR_STOPS;
+}
+
 function normalizeLiveTrains(data) {
   const rawList = Array.isArray(data)
     ? data
@@ -87,11 +133,7 @@ function normalizeLiveTrains(data) {
       const orig = item.origName || item.origin || '';
       const dest = item.destName || item.destination || '';
       const routeLine = orig && dest ? `${route} · ${orig} → ${dest}` : route;
-      const nextStop =
-        item.eventName ||
-        item.nextStop ||
-        dest ||
-        'In Transit';
+      const nextStop = item.eventName || item.nextStop || dest || 'In Transit';
       const status =
         item.statusMsg ||
         item.trainTimely ||
@@ -106,6 +148,7 @@ function normalizeLiveTrains(data) {
         speedMph,
         status,
         nextStop,
+        stops: extractLiveStops(item, nextStop),
         isLive: true,
       };
     })
@@ -120,6 +163,15 @@ export default function App() {
   const [liveTrains, setLiveTrains] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -162,15 +214,19 @@ export default function App() {
       .slice(0, 60);
   }, [liveTrains, search]);
 
+  const activeStops =
+    selectedTrain.stops && selectedTrain.stops.length >= 2
+      ? selectedTrain.stops
+      : CORRIDOR_STOPS;
+
   const currentStopIdx = Math.min(
-    CORRIDOR_STOPS.length - 1,
-    Math.floor(progress * CORRIDOR_STOPS.length)
+    activeStops.length - 1,
+    Math.floor(progress * activeStops.length)
   );
   const displayNextStop = selectedTrain.isLive
     ? selectedTrain.nextStop
-    : CORRIDOR_STOPS[Math.min(CORRIDOR_STOPS.length - 1, currentStopIdx + 1)].name;
+    : activeStops[Math.min(activeStops.length - 1, currentStopIdx + 1)].name;
 
-  // Keep a gentle cruise speed in 3D if a live train is currently stopped at a platform
   const sceneSpeed = selectedTrain.speedMph > 0 ? selectedTrain.speedMph : 18;
 
   return (
@@ -193,16 +249,18 @@ export default function App() {
         stationName={displayNextStop}
       />
 
-      {/* Minimal Top Bar */}
+      {/* Minimal Top Bar (responsive on mobile) */}
       <header
         style={{
           position: 'fixed',
-          top: 20,
-          left: 20,
-          right: 20,
+          top: isMobile ? 12 : 20,
+          left: isMobile ? 12 : 20,
+          right: isMobile ? 12 : 20,
           display: 'flex',
-          alignItems: 'center',
+          flexDirection: isMobile ? 'column' : 'row',
+          alignItems: isMobile ? 'stretch' : 'center',
           justifyContent: 'space-between',
+          gap: isMobile ? 8 : 12,
           pointerEvents: 'none',
           zIndex: 20,
         }}
@@ -217,8 +275,9 @@ export default function App() {
             color: '#f8fafc',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: isMobile ? 'space-between' : 'flex-start',
             gap: 12,
-            padding: '10px 16px',
+            padding: isMobile ? '9px 14px' : '10px 16px',
             borderRadius: 999,
             outline: 'none',
           }}
@@ -226,7 +285,9 @@ export default function App() {
           <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.02em' }}>
             AmtrakWay
           </span>
-          <span style={{ width: 1, height: 14, background: 'rgba(255,255,255,0.16)' }} />
+          {!isMobile && (
+            <span style={{ width: 1, height: 14, background: 'rgba(255,255,255,0.16)' }} />
+          )}
           <span
             style={{
               display: 'inline-flex',
@@ -262,6 +323,8 @@ export default function App() {
             gap: 4,
             padding: 4,
             borderRadius: 999,
+            overflowX: 'auto',
+            maxWidth: '100%',
           }}
         >
           {FEATURED_FLEET.map((train) => {
@@ -274,9 +337,9 @@ export default function App() {
                 style={{
                   border: 'none',
                   cursor: 'pointer',
-                  padding: '7px 14px',
+                  padding: isMobile ? '6px 11px' : '7px 14px',
                   borderRadius: 999,
-                  fontSize: 12.5,
+                  fontSize: isMobile ? 11.5 : 12.5,
                   fontWeight: 500,
                   letterSpacing: '-0.01em',
                   color: active ? '#050811' : '#cbd5e1',
@@ -285,6 +348,8 @@ export default function App() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
               >
                 <span
@@ -308,10 +373,11 @@ export default function App() {
           style={{
             ...glass,
             position: 'fixed',
-            top: 76,
-            left: 20,
-            width: 340,
-            maxHeight: 'calc(100vh - 280px)',
+            top: isMobile ? 106 : 76,
+            left: isMobile ? 12 : 20,
+            right: isMobile ? 12 : 'auto',
+            width: isMobile ? 'auto' : 340,
+            maxHeight: isMobile ? '52vh' : 'calc(100vh - 280px)',
             borderRadius: 22,
             display: 'flex',
             flexDirection: 'column',
@@ -421,15 +487,16 @@ export default function App() {
         </aside>
       )}
 
-      {/* Left Journey Card */}
+      {/* Left Journey Card (stacks cleanly above camera dock on mobile) */}
       <aside
         style={{
           ...glass,
           position: 'fixed',
-          left: 20,
-          bottom: 24,
-          width: 318,
-          padding: 20,
+          left: isMobile ? 12 : 20,
+          right: isMobile ? 12 : 'auto',
+          bottom: isMobile ? 76 : 24,
+          width: isMobile ? 'auto' : 318,
+          padding: isMobile ? 16 : 20,
           borderRadius: 22,
           zIndex: 10,
         }}
@@ -438,7 +505,7 @@ export default function App() {
           <div style={{ minWidth: 0 }}>
             <div
               style={{
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: 600,
                 textTransform: 'uppercase',
                 letterSpacing: '0.07em',
@@ -455,7 +522,7 @@ export default function App() {
             <h1
               style={{
                 margin: 0,
-                fontSize: 21,
+                fontSize: isMobile ? 19 : 21,
                 fontWeight: 600,
                 letterSpacing: '-0.03em',
                 whiteSpace: 'nowrap',
@@ -467,7 +534,7 @@ export default function App() {
             </h1>
           </div>
           <div style={{ textAlign: 'right', flexShrink: 0 }}>
-            <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.03em' }}>
+            <div style={{ fontSize: isMobile ? 20 : 22, fontWeight: 600, letterSpacing: '-0.03em' }}>
               {paused ? 0 : selectedTrain.speedMph}
               <span style={{ fontSize: 12, fontWeight: 500, color: '#94a3b8', marginLeft: 3 }}>
                 mph
@@ -479,8 +546,8 @@ export default function App() {
           </div>
         </div>
 
-        {/* Corridor Progress Bar */}
-        <div style={{ marginTop: 18 }}>
+        {/* Dynamic Route Progress Bar */}
+        <div style={{ marginTop: isMobile ? 14 : 18 }}>
           <div
             style={{
               display: 'flex',
@@ -527,9 +594,9 @@ export default function App() {
               color: '#64748b',
             }}
           >
-            {CORRIDOR_STOPS.map((stop, idx) => (
+            {activeStops.map((stop, idx) => (
               <span
-                key={stop.code}
+                key={`${stop.code}-${idx}`}
                 style={{
                   color: idx <= currentStopIdx ? '#e2e8f0' : '#64748b',
                   transition: 'color 200ms ease',
@@ -547,15 +614,16 @@ export default function App() {
         style={{
           ...glass,
           position: 'fixed',
-          bottom: 24,
+          bottom: isMobile ? 14 : 24,
           left: '50%',
           transform: 'translateX(-50%)',
           display: 'flex',
           alignItems: 'center',
-          gap: 4,
-          padding: 5,
+          gap: isMobile ? 2 : 4,
+          padding: isMobile ? 4 : 5,
           borderRadius: 999,
           zIndex: 10,
+          maxWidth: 'calc(100vw - 24px)',
         }}
       >
         {VIEWS.map((view) => {
@@ -568,13 +636,14 @@ export default function App() {
               style={{
                 border: 'none',
                 cursor: 'pointer',
-                padding: '9px 18px',
+                padding: isMobile ? '8px 13px' : '9px 18px',
                 borderRadius: 999,
-                fontSize: 13,
+                fontSize: isMobile ? 12 : 13,
                 fontWeight: 500,
                 color: active ? '#050811' : '#cbd5e1',
                 background: active ? '#f8fafc' : 'transparent',
                 transition: 'all 180ms ease',
+                whiteSpace: 'nowrap',
               }}
             >
               {view.label}
@@ -588,12 +657,13 @@ export default function App() {
           style={{
             border: 'none',
             cursor: 'pointer',
-            padding: '9px 16px',
+            padding: isMobile ? '8px 12px' : '9px 16px',
             borderRadius: 999,
-            fontSize: 13,
+            fontSize: isMobile ? 12 : 13,
             fontWeight: 500,
             color: '#e2e8f0',
             background: 'rgba(255,255,255,0.08)',
+            whiteSpace: 'nowrap',
           }}
         >
           {paused ? 'Resume' : 'Pause'}
