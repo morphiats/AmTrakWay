@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Acela3DScene from './components/Acela3DScene';
 import LiveRailMap from './components/LiveRailMap';
 import CommuterBar, { getTrainKey } from './components/CommuterBar';
+import TrainTelemetryMeta from './components/TrainTelemetryMeta';
 import { Analytics } from '@vercel/analytics/react';
 
 const CORRIDOR_STOPS = [
@@ -130,6 +131,8 @@ function normalizeLiveTrains(data) {
         status,
         nextStop: item.nextStop || dest || 'En route',
         coords: Array.isArray(item.coords) && item.coords.length === 2 ? item.coords : null,
+        nextStopEta: item.nextStopEta || null,
+        heading: item.heading || null,
         stops: sampleStops(stops),
         liveProgress: computeLiveProgress(stops),
         isLive: true,
@@ -682,7 +685,8 @@ export default function App() {
 
         {/* Dynamic Route Progress Bar */}
         <div style={{ marginTop: isMobile ? 14 : 18 }}>
-          <div
+          <TrainTelemetryMeta train={selectedTrain} />
+            <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',

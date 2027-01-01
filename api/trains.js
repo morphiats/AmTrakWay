@@ -67,6 +67,8 @@ export default async function handler(req, res) {
             delayMin,
             status: item?.trainState || item?.status || 'Active',
             nextStop: upcoming?.name || item?.destName || 'En route',
+          nextStopEta: (typeof nextStation !== 'undefined' && nextStation ? (nextStation.arr || nextStation.schArr || nextStation.dep || nextStation.schDep || null) : null),
+          heading: train.heading || null,
             scheduledTime: upcoming?.schDep || upcoming?.schArr || '',
             eta: upcoming?.estDep || upcoming?.estArr || '',
             stops,
