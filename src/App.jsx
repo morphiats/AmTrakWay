@@ -348,11 +348,14 @@ export default function App() {
             const livePos = liveMarker?.getLngLat?.();
             const target = livePos ? [livePos.lng, livePos.lat] : coords;
             followId = id;
-            cameraViewRef.current = "ride"; setCameraView("ride"); setSelected({ ...props, coords: target });
-            map.__instance?.flyTo({ center: target, zoom: 12.2, speed: 1.4, curve: 1.2, essential: true });
-            map.__instance?.flyTo({ center: coords, zoom: 11.5, duration: 900 });
+            followLockedRef.current = true;
+            setFollowLocked(true);
+            cameraViewRef.current = "ride";
+            setCameraView("ride");
+            setSelected({ ...props, coords: target });
           });
           marker = new map.Marker({ element: el, anchor: "center" }).setLngLat(coords).addTo(map.__instance);
+          marker._heading = typeof props.heading === "number" && Number.isFinite(props.heading) ? props.heading : 0;
           markers.set(id, marker);
         } else {
           const el = marker.getElement?.();
@@ -363,8 +366,11 @@ export default function App() {
               el.innerHTML = markup.html;
             } else if (markup.className === "amtrak-virtual-marker") {
               const heading = typeof props.heading === "number" && Number.isFinite(props.heading) ? props.heading : 0;
+              marker._heading = heading;
               const consist = el.querySelector(".amtrak-virtual-consist");
-              if (consist) consist.style.transform = `rotate(${heading - 90}deg)`;
+              const z = map.__instance?.getZoom?.() ?? 10;
+              const scale = z >= 15.2 ? 1.35 : z >= 13.5 ? 1.15 : 1;
+              if (consist) consist.style.transform = `rotate(${heading - 90}deg) scale(${scale})`;
               const label = el.querySelector(".amtrak-virtual-label");
               const badgeText = String(props.number || props.id || "TR").replace(/^#/, "");
               if (label && label.textContent !== badgeText) label.textContent = badgeText;
