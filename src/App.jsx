@@ -527,9 +527,37 @@ export default function App() {
 
         const map = new maplibre.Map({
           container: containerRef.current,
-          style: OSM_STYLE,
+          style: 'https://tiles.openfreemap.org/styles/dark',
           center: viewRef.current.center,
           zoom: viewRef.current.zoom,
+          antialias: true,
+          maxZoom: 18,
+        });
+
+        map.on('load', () => {
+          const style = map.getStyle();
+          const hasVectorSource = style?.sources && style.sources.openmaptiles;
+          if (hasVectorSource && !map.getLayer('3d-buildings')) {
+            const labelLayer = (style.layers || []).find(
+              (l) => l.type === 'symbol' && l.layout && l.layout['text-field']
+            );
+            map.addLayer(
+              {
+                id: '3d-buildings',
+                source: 'openmaptiles',
+                'source-layer': 'building',
+                type: 'fill-extrusion',
+                minzoom: 13.5,
+                paint: {
+                  'fill-extrusion-color': '#1e293b',
+                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+                  'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
+                  'fill-extrusion-opacity': 0.85,
+                },
+              },
+              labelLayer?.id
+            );
+          }
         });
         mapRef.current = map;
 
