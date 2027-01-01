@@ -527,7 +527,20 @@ export default function App() {
 
         const map = new maplibre.Map({
           container: containerRef.current,
-          style: 'https://tiles.openfreemap.org/styles/dark',
+          style: {
+            version: 8,
+            sources: {
+              carto: {
+                type: 'raster',
+                tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
+                tileSize: 256,
+                attribution: '© OpenStreetMap contributors © CARTO',
+              },
+            },
+            layers: [
+              { id: 'carto-dark', type: 'raster', source: 'carto' },
+            ],
+          },
           center: viewRef.current.center,
           zoom: viewRef.current.zoom,
           antialias: true,
