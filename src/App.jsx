@@ -379,7 +379,7 @@ export default function App() {
             left: isMobile ? 12 : 20,
             right: isMobile ? 12 : 'auto',
             width: isMobile ? 'auto' : 344,
-            maxHeight: isMobile ? '52vh' : 'calc(100vh - 280px)',
+            height: isMobile ? '52vh' : 'min(500px, calc(100vh - 280px))',
             borderRadius: 22,
             display: 'flex',
             flexDirection: 'column',
@@ -461,11 +461,15 @@ export default function App() {
           </div>
 
           <div
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
             style={{
               flex: 1,
               minHeight: 0,
-              overflowY: 'auto',
+              overflowY: 'scroll',
               WebkitOverflowScrolling: 'touch',
+              scrollbarWidth: 'thin',
+              scrollbarColor: 'rgba(148, 163, 184, 0.5) transparent',
               padding: 8,
               display: 'flex',
               flexDirection: 'column',
