@@ -5,24 +5,35 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 const DARK_RASTER_STYLE = {
   version: 8,
   sources: {
-    'carto-dark': {
+    'esri-dark-base': {
       type: 'raster',
       tiles: [
-        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+    },
+    'esri-dark-labels': {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
       ],
       tileSize: 256,
     },
   },
   layers: [
     {
-      id: 'carto-dark-layer',
+      id: 'esri-dark-base-layer',
       type: 'raster',
-      source: 'carto-dark',
+      source: 'esri-dark-base',
       minzoom: 0,
-      maxzoom: 20,
+      maxzoom: 16,
+    },
+    {
+      id: 'esri-dark-labels-layer',
+      type: 'raster',
+      source: 'esri-dark-labels',
+      minzoom: 0,
+      maxzoom: 16,
     },
   ],
 };
@@ -83,7 +94,8 @@ export default function LiveRailMap({
     });
     mapRef.current = map;
 
-    map.on('load', () => {
+    const initLayers = () => {
+      if (readyRef.current || map.getSource('amtrak-trains')) return;
       readyRef.current = true;
       const { trains: curTrains, selectedTrain: curSel } = latestPropsRef.current;
 
@@ -97,9 +109,9 @@ export default function LiveRailMap({
         type: 'circle',
         source: 'amtrak-trains',
         paint: {
-          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 18, 9],
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 20, 10],
           'circle-color': ['get', 'color'],
-          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.38, 0.22],
+          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.42, 0.24],
           'circle-blur': 0.7,
         },
       });
@@ -109,9 +121,9 @@ export default function LiveRailMap({
         type: 'circle',
         source: 'amtrak-trains',
         paint: {
-          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 7.5, 4.8],
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 8, 5],
           'circle-color': ['get', 'color'],
-          'circle-stroke-width': ['case', ['==', ['get', 'selected'], 1], 2.5, 1.2],
+          'circle-stroke-width': ['case', ['==', ['get', 'selected'], 1], 2.5, 1.3],
           'circle-stroke-color': '#f8fafc',
         },
       });
@@ -138,7 +150,10 @@ export default function LiveRailMap({
       });
 
       map.resize();
-    });
+    };
+
+    map.on('style.load', initLayers);
+    map.on('load', initLayers);
 
     return () => {
       readyRef.current = false;
