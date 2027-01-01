@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Acela3DScene from './components/Acela3DScene';
 import LiveRailMap from './components/LiveRailMap';
 import CommuterBar, { getTrainKey } from './components/CommuterBar';
+import { Analytics } from '@vercel/analytics/react';
 
 const CORRIDOR_STOPS = [
   { code: 'NYP', name: 'New York Penn' },
@@ -288,10 +289,13 @@ export default function App() {
         overflow: 'hidden',
       }}
     >
+      <Analytics />
       <CommuterBar
         train={selectedTrain}
+        trains={liveTrains}
         isPinned={Boolean(pinnedKey) && getTrainKey(selectedTrain) === pinnedKey}
         onTogglePin={handleTogglePin}
+        onSelectTrain={(id) => setSelectedId(id)}
       />
 
       {cameraView === 'map' ? (
