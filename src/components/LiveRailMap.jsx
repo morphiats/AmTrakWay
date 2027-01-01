@@ -38,30 +38,6 @@ const DARK_RASTER_STYLE = {
   ],
 };
 
-function toGeoJSON(trains, selectedId) {
-  return {
-    type: 'FeatureCollection',
-    features: trains
-      .filter((t) => Array.isArray(t.coords) && t.coords.length === 2)
-      .map((t) => ({
-        type: 'Feature',
-        geometry: {
-          type: 'Point',
-          coordinates: t.coords,
-        },
-        properties: {
-          id: t.id,
-          name: t.name,
-          service: t.service,
-          color: t.color || '#38bdf8',
-          speedMph: t.speedMph || 0,
-          nextStop: t.nextStop || '',
-          selected: t.id === selectedId ? 1 : 0,
-        },
-      })),
-  };
-}
-
 export default function LiveRailMap({
   trains = [],
   selectedTrain,
@@ -70,12 +46,12 @@ export default function LiveRailMap({
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
-  const readyRef = useRef(false);
-  const latestPropsRef = useRef({ trains, selectedTrain, onSelectTrain, onRideIn3D });
+  const markersRef = useRef([]);
+  const latestCallbacksRef = useRef({ onSelectTrain, onRideIn3D });
 
   useEffect(() => {
-    latestPropsRef.current = { trains, selectedTrain, onSelectTrain, onRideIn3D };
-  }, [trains, selectedTrain, onSelectTrain, onRideIn3D]);
+    latestCallbacksRef.current = { onSelectTrain, onRideIn3D };
+  }, [onSelectTrain, onRideIn3D]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -94,90 +70,117 @@ export default function LiveRailMap({
     });
     mapRef.current = map;
 
-    const initLayers = () => {
-      if (readyRef.current || map.getSource('amtrak-trains')) return;
-      readyRef.current = true;
-      const { trains: curTrains, selectedTrain: curSel } = latestPropsRef.current;
-
-      map.addSource('amtrak-trains', {
-        type: 'geojson',
-        data: toGeoJSON(curTrains, curSel?.id),
-      });
-
-      map.addLayer({
-        id: 'trains-glow',
-        type: 'circle',
-        source: 'amtrak-trains',
-        paint: {
-          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 20, 10],
-          'circle-color': ['get', 'color'],
-          'circle-opacity': ['case', ['==', ['get', 'selected'], 1], 0.42, 0.24],
-          'circle-blur': 0.7,
-        },
-      });
-
-      map.addLayer({
-        id: 'trains-dot',
-        type: 'circle',
-        source: 'amtrak-trains',
-        paint: {
-          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 8, 5],
-          'circle-color': ['get', 'color'],
-          'circle-stroke-width': ['case', ['==', ['get', 'selected'], 1], 2.5, 1.3],
-          'circle-stroke-color': '#f8fafc',
-        },
-      });
-
-      map.on('mouseenter', 'trains-dot', () => {
-        map.getCanvas().style.cursor = 'pointer';
-      });
-      map.on('mouseleave', 'trains-dot', () => {
-        map.getCanvas().style.cursor = '';
-      });
-
-      map.on('click', 'trains-dot', (e) => {
-        const feat = e.features?.[0];
-        if (!feat) return;
-        latestPropsRef.current.onSelectTrain?.(feat.properties.id);
-      });
-
-      map.on('dblclick', 'trains-dot', (e) => {
-        e.preventDefault();
-        const feat = e.features?.[0];
-        if (!feat) return;
-        latestPropsRef.current.onSelectTrain?.(feat.properties.id);
-        latestPropsRef.current.onRideIn3D?.();
-      });
-
-      map.resize();
-    };
-
-    map.on('style.load', initLayers);
-    map.on('load', initLayers);
+    map.on('load', () => map.resize());
 
     return () => {
-      readyRef.current = false;
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
+  // Render glowing DOM markers for all live trains + selected train
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    const src = map.getSource('amtrak-trains');
-    if (src) {
-      src.setData(toGeoJSON(trains, selectedTrain?.id));
+    const MarkerClass = maplibregl.Marker || maplibregl.default?.Marker;
+    if (!map || !MarkerClass) return;
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    const list = [...trains];
+    if (
+      selectedTrain?.coords &&
+      !list.some((t) => t.id === selectedTrain.id)
+    ) {
+      list.push(selectedTrain);
     }
+
+    const nextMarkers = [];
+    for (const train of list) {
+      if (!Array.isArray(train.coords) || train.coords.length !== 2) continue;
+      const [lon, lat] = train.coords;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+
+      const isSelected = train.id === selectedTrain?.id;
+      const color = train.color || '#38bdf8';
+
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.title = `${train.name} · ${train.speedMph || 0} mph`;
+      el.style.cssText = isSelected
+        ? `
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 2px solid #f8fafc;
+            background: rgba(10, 15, 28, 0.92);
+            color: #f8fafc;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            white-space: nowrap;
+            cursor: pointer;
+            box-shadow: 0 0 18px ${color}, 0 4px 12px rgba(0,0,0,0.6);
+            z-index: 10;
+          `
+        : `
+            width: 11px;
+            height: 11px;
+            padding: 0;
+            border-radius: 50%;
+            border: 1.5px solid #f8fafc;
+            background: ${color};
+            cursor: pointer;
+            box-shadow: 0 0 10px ${color};
+          `;
+
+      if (isSelected) {
+        const dot = document.createElement('span');
+        dot.style.cssText = `
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: ${color};
+          box-shadow: 0 0 8px ${color};
+          flex-shrink: 0;
+        `;
+        const label = document.createElement('span');
+        label.textContent = train.name;
+        el.appendChild(dot);
+        el.appendChild(label);
+      }
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        latestCallbacksRef.current.onSelectTrain?.(train.id);
+      });
+      el.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        latestCallbacksRef.current.onSelectTrain?.(train.id);
+        latestCallbacksRef.current.onRideIn3D?.();
+      });
+
+      const marker = new MarkerClass({ element: el, anchor: 'center' })
+        .setLngLat([lon, lat])
+        .addTo(map);
+      nextMarkers.push(marker);
+    }
+
+    markersRef.current = nextMarkers;
   }, [trains, selectedTrain?.id]);
 
+  // Smoothly fly to newly selected train
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !selectedTrain?.coords) return;
     map.flyTo({
       center: selectedTrain.coords,
       zoom: Math.max(map.getZoom(), 6.4),
-      duration: 900,
+      duration: 850,
       essential: true,
     });
   }, [selectedTrain?.id]);
